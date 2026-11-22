@@ -1,0 +1,23 @@
+{
+  "episode": "ep001",
+  "voice": "Piper hindi_accent (male, Hindi-accented Indian English)",
+  "model": "voiceover/voices/hindi_accent.onnx",
+  "lengthScale": 0.92,
+  "lines": [
+    { "t": 0.30, "text": "Why did grandma always add jaggery?" },
+    { "t": 5.30, "text": "Sugar is sweet. That's it." },
+    { "t": 7.85, "text": "Jaggery is sweet, plus flavour." },
+    { "t": 10.60, "text": "Less sweet. More swaad." },
+    { "t": 13.25, "text": "Param Kisan jaggery." }
+  ],
+  "sfx": [
+    { "t": 0.05, "kind": "whoosh", "gain": 0.35 },
+    { "t": 3.00, "kind": "plop", "gain": 0.7 },
+    { "t": 3.00, "kind": "splash", "gain": 0.35 },
+    { "t": 5.20, "kind": "whoosh", "gain": 0.35 },
+    { "t": 7.80, "kind": "whoosh", "gain": 0.3 },
+    { "t": 10.40, "kind": "whoosh", "gain": 0.35 },
+    { "t": 11.10, "kind": "ding", "gain": 0.5 },
+    { "t": 13.30, "kind": "ding", "gain": 0.5 }
+  ]
+}

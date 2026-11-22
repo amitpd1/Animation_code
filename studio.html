@@ -1,0 +1,243 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Param Kisan — Studio</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    background: #14120f;
+    color: #F1ECE2;
+    font: 15px/1.45 "Segoe UI", system-ui, -apple-system, Arial, sans-serif;
+    display: flex;
+    overflow: hidden;
+  }
+  #viewport {
+    flex: 1;
+    display: grid;
+    place-items: center;
+    padding: 20px;
+    min-width: 0;
+  }
+  #stage {
+    height: calc(100vh - 40px);
+    width: auto;
+    max-width: 100%;
+    border-radius: 10px;
+    box-shadow: 0 24px 60px rgba(0,0,0,.6);
+    background: #F8F4EB;
+  }
+  #panel {
+    width: 320px;
+    flex: none;
+    padding: 24px 22px;
+    border-left: 1px solid #2a251f;
+    background: #191611;
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+    overflow-y: auto;
+  }
+  h1 { font-size: 17px; margin: 0; letter-spacing: .04em; }
+  h1 span { color: #C9A24A; }
+  .sub { color: #8A8377; font-size: 12.5px; margin: -10px 0 0; }
+  label { font-size: 11px; letter-spacing: .12em; text-transform: uppercase; color: #8A8377; }
+  .row { display: flex; gap: 8px; align-items: center; }
+  button {
+    font: inherit;
+    font-size: 13px;
+    padding: 8px 14px;
+    border-radius: 8px;
+    border: 1px solid #3a332a;
+    background: #221e18;
+    color: #F1ECE2;
+    cursor: pointer;
+  }
+  button:hover { background: #2c271f; }
+  button.primary { background: #C9A24A; border-color: #C9A24A; color: #1B1915; font-weight: 700; }
+  button.primary:hover { background: #dcb45c; }
+  input[type=range] { width: 100%; accent-color: #C9A24A; }
+  .time { font: 700 26px/1 ui-monospace, Consolas, monospace; color: #C9A24A; }
+  .time small { font-size: 13px; color: #8A8377; }
+  .seams { display: flex; gap: 6px; flex-wrap: wrap; }
+  .seams button { padding: 5px 9px; font-size: 12px; }
+  a { color: #C9A24A; }
+</style>
+</head>
+<body>
+
+<div id="viewport"><canvas id="stage" width="1080" height="1920"></canvas></div>
+
+<div id="panel">
+  <h1>Param <span>Kisan</span></h1>
+  <p class="sub">Live scrub. Every frame is a pure function of t, so what you see here is exactly what renders.</p>
+
+  <div class="time"><span id="tval">0.00</span><small>s / <span id="tdur">15.00</span>s</small></div>
+
+  <div>
+    <label for="scrub">Time</label>
+    <input id="scrub" type="range" min="0" max="15" step="0.01" value="0">
+  </div>
+
+  <div class="row">
+    <button id="play" class="primary">Play</button>
+    <button id="prev">-0.1s</button>
+    <button id="next">+0.1s</button>
+  </div>
+
+  <div>
+    <label>Jump to shot</label>
+    <div class="seams" id="seams"></div>
+  </div>
+
+  <div>
+    <label>Review</label>
+    <div class="row">
+      <button id="still">Still PNG</button>
+      <button id="sheet">Contact sheet</button>
+    </div>
+  </div>
+
+  <p class="sub" style="line-height:1.6">
+    Render from the terminal:<br>
+    <code>node render.mjs --sheet=0,1.5,3 --cols=3</code><br>
+    <code>node render.mjs --clip</code>
+  </p>
+</div>
+
+<script>
+/* The browser loads exactly the files render.mjs would load for the same
+   episode, so the live scrub can never disagree with the render. Pick an
+   episode with ?scene=ep002 (default ep001). */
+(function () {
+  const SCENE = new URLSearchParams(location.search).get('scene') || 'ep001';
+  const FILES = [
+    'engine/core.js',
+    'engine/vo/' + SCENE + '.js',      // optional: absent before the first recording
+    'engine/cast.js',
+    'engine/props.js',
+    'engine/kitchen.js',
+    'engine/scenes/' + SCENE + '.js',
+    'engine/main.js',
+  ];
+
+  function load(src) {
+    return new Promise((resolve, reject) => {
+      const s = document.createElement('script');
+      s.src = src;
+      s.onload = resolve;
+      s.onerror = () => reject(new Error(src));
+      document.head.appendChild(s);
+    });
+  }
+
+  function fail(src) {
+    const p = document.querySelector('.sub');
+    p.textContent = 'Could not load ' + src + '. Start the studio with `npm run studio` and check the episode id.';
+    p.style.color = '#D96A5A';
+  }
+
+  async function run() {
+    for (const f of FILES) {
+      try {
+        await load(f);
+      } catch (e) {
+        if (f.indexOf('/vo/') !== -1) continue;   // no timings yet is allowed
+        fail(e.message);
+        return;
+      }
+    }
+    boot();
+  }
+
+  function boot() {
+    const D = window.__DURATION || 15;
+    const scrub = document.getElementById('scrub');
+    const tval = document.getElementById('tval');
+    document.getElementById('tdur').textContent = D.toFixed(2);
+    document.querySelector('h1 span').textContent = 'Kisan';
+    document.title = 'Param Kisan — ' + window.E.scene.name;
+    scrub.max = String(D);
+
+    let t = 0;
+    let playing = false;
+    let last = 0;
+
+    function setTime(v) {
+      t = Math.max(0, Math.min(D, v));
+      scrub.value = String(t);
+      tval.textContent = t.toFixed(2);
+      window.__renderFrame(t);
+    }
+
+    function frame(now) {
+      if (!playing) return;
+      if (!last) last = now;
+      const dt = Math.min(0.1, (now - last) / 1000);
+      last = now;
+      let nt = t + dt;
+      if (nt >= D) nt = 0;
+      setTime(nt);
+      requestAnimationFrame(frame);
+    }
+
+    scrub.addEventListener('input', () => {
+      playing = false;
+      document.getElementById('play').textContent = 'Play';
+      setTime(Number(scrub.value));
+    });
+
+    document.getElementById('play').addEventListener('click', (e) => {
+      playing = !playing;
+      e.currentTarget.textContent = playing ? 'Pause' : 'Play';
+      last = 0;
+      if (playing) requestAnimationFrame(frame);
+    });
+
+    document.getElementById('prev').addEventListener('click', () => setTime(t - 0.1));
+    document.getElementById('next').addEventListener('click', () => setTime(t + 0.1));
+
+    const seams = document.getElementById('seams');
+    (window.E.scene.shots || []).forEach((s, i) => {
+      const b = document.createElement('button');
+      b.textContent = ['A', 'B', 'C', 'D', 'E'][i] + ' · ' + s.t0.toFixed(1) + 's';
+      b.addEventListener('click', () => setTime(s.t0 + 0.25));
+      seams.appendChild(b);
+    });
+
+    document.getElementById('still').addEventListener('click', () => {
+      const url = window.__still(t);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = SCENE + '_still_' + t.toFixed(2) + '.png';
+      a.click();
+    });
+
+    document.getElementById('sheet').addEventListener('click', () => {
+      const times = [];
+      for (let i = 0; i < 12; i++) times.push((i + 0.5) * (D / 12));
+      const url = window.__contactSheet(times, 4, 300);
+      const w = window.open('', '_blank');
+      if (w) w.document.write('<img src="' + url + '" style="width:100%">');
+    });
+
+    document.addEventListener('keydown', (e) => {
+      if (e.code === 'Space') {
+        e.preventDefault();
+        document.getElementById('play').click();
+      }
+      if (e.code === 'ArrowLeft') setTime(t - (e.shiftKey ? 0.5 : 0.05));
+      if (e.code === 'ArrowRight') setTime(t + (e.shiftKey ? 0.5 : 0.05));
+    });
+
+    setTime(0.6);
+  }
+
+  run();
+})();
+</script>
+</body>
+</html>

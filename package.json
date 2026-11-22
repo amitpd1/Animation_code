@@ -1,0 +1,31 @@
+{
+  "name": "param-kisan-studio",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Code-first animation studio for Param Kisan. Param's head is the inverted brand triangle; animation is written as code and rendered headlessly.",
+  "scripts": {
+    "still": "node render.mjs --still=6.3 --out=out/still.png",
+    "sheet": "node render.mjs --sheet=0.9,2.6,3.5,4.9,6.0,7.5,9.7,10.2,11.0,12.0,13.6,14.6 --cols=4 --out=out/sheet.png",
+    "cast": "node render.mjs --cast",
+    "clip": "node render.mjs --clip --fps=30 --out=out/ep001.mp4",
+    "frames": "node render.mjs --frames --keep-frames",
+    "voice": "node voiceover.mjs",
+    "voice:reuse": "node voiceover.mjs --reuse",
+    "build": "node voiceover.mjs && node render.mjs --clip --fps=30 --out=out/ep001.mp4 && node voiceover.mjs --reuse",
+    "sheet:ep002": "node render.mjs --scene=ep002 --sheet --cols=4 --out=out/ep002_sheet.png",
+    "clip:ep002": "node render.mjs --scene=ep002 --clip --fps=30 --out=out/ep002.mp4",
+    "voice:ep002": "node voiceover.mjs --episode=ep002",
+    "build:ep002": "node voiceover.mjs --episode=ep002 && node render.mjs --scene=ep002 --clip --fps=30 --out=out/ep002.mp4 && node voiceover.mjs --episode=ep002 --reuse",
+    "sheet:cook001": "node render.mjs --scene=cook001 --sheet --cols=4 --out=out/cook001_sheet.png",
+    "clip:cook001": "node render.mjs --scene=cook001 --clip --fps=30 --out=out/cook001.mp4",
+    "build:cook001": "node render.mjs --scene=cook001 --clip --fps=30 --out=out/cook001.mp4",
+    "studio": "node serve.mjs"
+  },
+  "dependencies": {
+    "puppeteer-core": "^23.0.0"
+  },
+  "devDependencies": {
+    "ffmpeg-static": "^5.2.0"
+  }
+}

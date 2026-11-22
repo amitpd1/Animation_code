@@ -1,0 +1,20 @@
+{
+  "episode": "cook001",
+  "voice": "Piper hindi_accent (male, Hindi-accented Indian English)",
+  "model": "voiceover/voices/hindi_accent.onnx",
+  "lengthScale": 0.92,
+  "lines": [
+    { "t": 0.30, "text": "Heat ghee in the kadhai." },
+    { "t": 3.00, "text": "Add mustard and curry leaves." },
+    { "t": 5.70, "text": "Add onion. Let it soften." },
+    { "t": 8.50, "text": "Add poha, turmeric and salt." },
+    { "t": 11.20, "text": "Finish with lemon and coriander." }
+  ],
+  "sfx": [
+    { "t": 0.60, "kind": "fizz", "gain": 0.45 },
+    { "t": 3.20, "kind": "fizz", "gain": 0.5 },
+    { "t": 5.80, "kind": "tap", "gain": 0.4 },
+    { "t": 8.60, "kind": "whoosh", "gain": 0.3 },
+    { "t": 11.30, "kind": "plop", "gain": 0.5 }
+  ]
+}

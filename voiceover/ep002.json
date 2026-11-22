@@ -1,0 +1,26 @@
+{
+  "episode": "ep002",
+  "voice": "Piper hindi_accent (male, Hindi-accented Indian English)",
+  "model": "voiceover/voices/hindi_accent.onnx",
+  "lengthScale": 0.92,
+  "lines": [
+    { "t": 0.30, "text": "Why is chilli powder redder than the chilli?" },
+    { "t": 2.95, "text": "It shouldn't be." },
+    { "t": 5.30, "text": "The chilli is dull brown." },
+    { "t": 7.10, "text": "So why is this powder so red?" },
+    { "t": 9.15, "text": "Someone added colour." },
+    { "t": 10.95, "text": "Real chilli. Nothing added." },
+    { "t": 13.30, "text": "Param Kisan chilli." }
+  ],
+  "sfx": [
+    { "t": 0.05, "kind": "whoosh", "gain": 0.35 },
+    { "t": 1.72, "kind": "whoosh", "gain": 0.22 },
+    { "t": 2.00, "kind": "tap", "gain": 0.5 },
+    { "t": 5.20, "kind": "whoosh", "gain": 0.35 },
+    { "t": 8.65, "kind": "plop", "gain": 0.6 },
+    { "t": 8.66, "kind": "fizz", "gain": 0.5 },
+    { "t": 10.65, "kind": "whoosh", "gain": 0.35 },
+    { "t": 11.35, "kind": "ding", "gain": 0.5 },
+    { "t": 13.35, "kind": "ding", "gain": 0.5 }
+  ]
+}
