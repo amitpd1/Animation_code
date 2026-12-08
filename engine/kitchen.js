@@ -842,6 +842,73 @@
     }
   };
 
+  /**
+   * rava — coarse semolina. Irregular, warm ivory granules, a few toasted.
+   * Uncooked it is a heap; on the pan it is the body of an upma.
+   */
+  E.rava = function (x, y, r, o) {
+    o = o || {};
+    const n = o.n || 400;
+    const size = o.size == null ? 4.2 : o.size;
+    const seed = o.seed == null ? 1200 : o.seed;
+    const appear = o.appear == null ? 1 : o.appear;
+    const pts = scatter(x, y, r * (o.spread == null ? 0.84 : o.spread), n, seed, o.from);
+    const c = E.ctx;
+
+    for (const [gx, gy, a, order, i] of pts) {
+      if (order > appear) continue;
+      const rot = E.hash(seed + 11 + i) * TAU;
+      const s = size * (0.70 + E.hash(seed + 23 + i) * 0.60);
+      const tone = E.hash(seed + 37 + i);
+      c.save();
+      c.translate(gx, gy);
+      c.rotate(rot);
+      E.poly([
+        [-s, -s * 0.55], [s * 0.75, -s * 0.80], [s, s * 0.45], [-s * 0.60, s * 0.80],
+      ], {
+        fill: tone < 0.20 ? '#DBBE88' : tone < 0.58 ? '#EFE0C2' : '#F8EFDB',
+        ink: 'rgba(140,112,74,0.28)', lw: 0.6,
+        seed: seed + 41 + i, smooth: false, amp: 0.25,
+      });
+      c.restore();
+    }
+  };
+
+  /**
+   * cashews — halved cashews in the pan, pale and glossy, some turned golden
+   * by the ghee. { n, size, appear, seed, spread, from }
+   */
+  E.cashews = function (x, y, r, o) {
+    o = o || {};
+    const n = o.n || 10;
+    const size = o.size == null ? 30 : o.size;
+    const seed = o.seed == null ? 1400 : o.seed;
+    const appear = o.appear == null ? 1 : o.appear;
+    const pts = scatter(x, y, r * (o.spread == null ? 0.80 : o.spread), n, seed, o.from);
+    const c = E.ctx;
+
+    for (const [gx, gy, a, order, i] of pts) {
+      if (order > appear) continue;
+      const rot = E.hash(seed + 7 + i) * TAU;
+      const s = size * (0.80 + E.hash(seed + 19 + i) * 0.35);
+      const toasted = E.hash(seed + 29 + i);
+      const body = toasted < 0.30 ? '#D9A24F' : toasted < 0.62 ? '#EAC68C' : '#F6E3BE';
+      c.save();
+      c.translate(gx, gy);
+      c.rotate(rot);
+      const R = s * 0.5;
+      const path = [
+        [-R * 0.78, R * 0.34], [-R * 0.44, -R * 0.34], [R * 0.06, -R * 0.44], [R * 0.72, R * 0.14],
+      ];
+      E.stroke(path, { color: P.ink, w: s * 0.42, seed: seed + i, smooth: true, amp: 0.4 });
+      E.stroke(path, { color: body, w: s * 0.32, seed: seed + i, smooth: true, amp: 0.4 });
+      E.stroke(path.map((p) => [p[0] - s * 0.03, p[1] - s * 0.06]), {
+        color: 'rgba(255,250,232,0.65)', w: s * 0.13, seed: seed + 3 + i, smooth: true, amp: 0.3,
+      });
+      c.restore();
+    }
+  };
+
   /** flecks — coriander: bunches of small, bright, three-lobed leaves. */
   E.flecks = function (x, y, r, o) {
     o = o || {};
@@ -1549,6 +1616,40 @@
           ry: 5 * u, fill: 'rgba(255,252,226,0.75)', ink: null, seed: 411, amp: 0.5,
         });
         c.restore();
+        break;
+      }
+      case 'rava': {
+        /* a spooned heap of coarse semolina */
+        E.softShadow(x + 2 * u, y + 10 * u, 30 * u, 14 * u, 0.18);
+        c.save();
+        const rg = c.createRadialGradient(x - 8 * u, y - 10 * u, 4 * u, x, y, 32 * u);
+        rg.addColorStop(0, '#FCF5E4');
+        rg.addColorStop(0.62, '#F0E0C2');
+        rg.addColorStop(1, '#D9C295');
+        c.beginPath();
+        c.ellipse(x, y + 3 * u, 30 * u, 20 * u, 0, 0, TAU);
+        c.fillStyle = rg;
+        c.fill();
+        c.restore();
+        /* granules, each catching the light on its top facet */
+        for (let i = 0; i < 34; i++) {
+          const a = E.hash(1240 + i) * TAU;
+          const d = Math.sqrt(E.hash(1280 + i)) * 27 * u;
+          const gx = x + Math.cos(a) * d, gy = y + Math.sin(a) * d * 0.72;
+          const gs = 4.2 * u * (0.7 + E.hash(1320 + i) * 0.7);
+          const rot = E.hash(1360 + i) * TAU;
+          c.save();
+          c.translate(gx, gy);
+          c.rotate(rot);
+          E.poly([
+            [-gs, -gs * 0.5], [gs * 0.7, -gs * 0.8], [gs, gs * 0.4], [-gs * 0.6, gs * 0.8],
+          ], {
+            fill: E.hash(1400 + i) < 0.25 ? '#DCC08A' : '#F6EBD3',
+            ink: 'rgba(140,112,74,0.35)', lw: 0.9,
+            seed: 1420 + i, smooth: false, amp: 0.2,
+          });
+          c.restore();
+        }
         break;
       }
       case 'poha': {

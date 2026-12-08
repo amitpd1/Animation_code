@@ -243,7 +243,7 @@
     const img = E.IMG && E.IMG.param_logo;
     if (!img) return;
     const c = E.ctx;
-    const h = 150, w = h * (img.naturalWidth / img.naturalHeight);
+    const h = 118, w = h * (img.naturalWidth / img.naturalHeight);
     const x = 40, y = 40;
     c.save();
     c.globalAlpha = 0.94;

@@ -75,22 +75,21 @@
 
   /* ----------------------------------------------------------- page 2 */
   const INGREDIENTS = [
-    ['mustard', 'MUSTARD'], ['urad', 'URAD DAL'], ['peanut', 'PEANUT'],
-    ['cashew', 'CASHEW'], ['leaf', 'CURRY LEAF'], ['chilli', 'CHILLI'],
-    ['onion', 'ONION'], ['tomato', 'TOMATO'], ['ginger', 'GINGER'],
-    ['garlic', 'GARLIC'], ['coriander', 'CORIANDER'], ['lemon', 'LEMON'],
-    ['turmeric', 'TURMERIC'], ['salt', 'SALT'], ['sugar', 'SUGAR'],
-    ['ghee', 'GHEE'], ['poha', 'POHA'], ['water', 'WATER'],
+    ['mustard', 'MUSTARD'], ['urad', 'URAD DAL'], ['peanut', 'PEANUT'], ['cashew', 'CASHEW'],
+    ['leaf', 'CURRY LEAF'], ['chilli', 'CHILLI'], ['onion', 'ONION'], ['tomato', 'TOMATO'],
+    ['ginger', 'GINGER'], ['garlic', 'GARLIC'], ['coriander', 'CORIANDER'], ['lemon', 'LEMON'],
+    ['turmeric', 'TURMERIC'], ['salt', 'SALT'], ['sugar', 'SUGAR'], ['ghee', 'GHEE'],
+    ['poha', 'POHA'], ['rava', 'RAVA'], ['water', 'WATER'],
   ];
-  const COLS = [180, 540, 900];
-  const ROWS = [300, 560, 820, 1080, 1340, 1600];
+  const COLS = [145, 415, 685, 955];
+  const ROWS = [300, 560, 820, 1080, 1340];
 
   function page2() {
     INGREDIENTS.forEach(([kind, label], i) => {
-      const x = COLS[i % 3];
-      const y = ROWS[Math.floor(i / 3)];
-      E.ingredient(kind, x, y, 180);
-      pill(x, y + 112, label, 28);
+      const x = COLS[i % 4];
+      const y = ROWS[Math.floor(i / 4)];
+      E.ingredient(kind, x, y, 170);
+      pill(x, y + 108, label, 26);
     });
     title('2 · INGREDIENTS');
   }
