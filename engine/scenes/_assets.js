@@ -64,11 +64,14 @@
     E.boardTop(720, 1100, 300, 250, { seed: 480 });
     pill(870, 1400, 'BOARD', 30);
 
-    E.sieveTop(260, 1660, 140, { seed: 490 });
-    pill(260, 1830, 'SIEVE', 30);
+    E.sieveTop(230, 1660, 130, { seed: 490 });
+    pill(230, 1830, 'SIEVE', 30);
 
-    E.kettleTop(640, 1660, -0.4, 110);
-    pill(700, 1830, 'KETTLE', 30);
+    E.kettleTop(560, 1660, -0.35, 110);
+    pill(560, 1830, 'KETTLE', 30);
+
+    E.chutneyBowl(890, 1660, 96, {});
+    pill(890, 1830, 'CHUTNEY', 30);
 
     title('1 · SET & VESSELS');
   }
@@ -98,17 +101,17 @@
   function page3(t) {
     E.woodTop();
 
-    E.handTop(180, 700, 150);
+    E.handTop(180, 700, 150, { sleeveLen: 1.15 });
     pill(180, 1010, 'HAND', 30);
 
-    E.handSpoon(540, 560, Math.PI / 2, 150);
+    E.handSpoon(540, 560, Math.PI / 2, 150, { sleeveLen: 1.15 });
     pill(540, 1010, 'HAND + SPOON', 30);
 
-    E.handBowl(900, 560, Math.PI / 2, 150, { contents: P.poha });
+    E.handBowl(900, 560, Math.PI / 2, 150, { contents: P.poha, sleeveLen: 1.15 });
     pill(900, 1010, 'HAND + BOWL', 30);
 
-    E.spatulaTop(180, 1200, 0, 260, 110);
-    pill(310, 1300, 'SPATULA', 30);
+    E.woodSpatula(180, 1200, 0, 260, 110, { coat: P.turmeric });
+    pill(310, 1300, 'WOOD SPATULA', 30);
 
     E.ladleTop(640, 1200, 0, 300, 150);
     pill(790, 1300, 'LADLE', 30);
@@ -119,8 +122,9 @@
     E.bubbles(540, 1560, 120, t, { size: 16 });
     pill(540, 1740, 'BUBBLES', 30);
 
+    E.sizzle(880, 1560, 110, t, {});
     E.splutter(880, 1560, 110, t, {});
-    pill(880, 1740, 'SPLUTTER', 30);
+    pill(880, 1740, 'SIZZLE + SPLUTTER', 30);
 
     title('3 · UTENSILS, HANDS, EFFECTS');
   }

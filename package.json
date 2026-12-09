@@ -23,6 +23,9 @@
     "sheet:cook002": "node render.mjs --scene=cook002 --sheet --cols=4 --out=out/cook002_sheet.png",
     "clip:cook002": "node render.mjs --scene=cook002 --clip --fps=30 --out=out/cook002.mp4",
     "build:cook002": "node render.mjs --scene=cook002 --clip --fps=30 --out=out/cook002.mp4",
+    "sheet:cook003": "node render.mjs --scene=cook003 --sheet --cols=4 --out=out/cook003_sheet.png",
+    "clip:cook003": "node render.mjs --scene=cook003 --clip --fps=30 --out=out/cook003.mp4",
+    "build:cook003": "node render.mjs --scene=cook003 --clip --fps=30 --out=out/cook003.mp4",
     "studio": "node serve.mjs"
   },
   "dependencies": {

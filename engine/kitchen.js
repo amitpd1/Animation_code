@@ -1,53 +1,34 @@
 /* =============================================================================
-   kitchen.js — the top-down cooking kit
+   kitchen.js — the top-down cooking kit (studio edition)
    -----------------------------------------------------------------------------
-   A recipe video is not a side-view character shot. The camera looks straight
-   down at a pan on a wooden table, hands come in from the edge, and a step label
-   sits under it. That grammar is the whole reference genre, and it needs its own
-   vocabulary: vessels, contents, ingredients, hands, utensils, effects, labels.
+   Camera straight down on a rich teak cooking table, a sleek hob / gas burner
+   grounding the pan, natural hands with rolled linen sleeves entering smoothly
+   from the frame edge, physically reactive food (sizzling, browning, swirling,
+   steaming, thickening), and editorial recipe UI.
 
-   Everything here is a PURE FUNCTION OF TIME, like the rest of the engine. No
-   Math.random(): every scattered grain comes from E.hash(seed + i), so a frame at
-   t = 7.2 is identical whether it is drawn first or last.
-
-   Coordinates are the stage's: 1080 x 1920, y down.
-
-     E.woodTop()                      the table
-     E.hobTop(x, y, w, h)             the induction hob under the pan
-     E.kadhai(x, y, r)                the black non-stick pan
-     E.grains(x, y, r, { n, appear })  anything that pours and scatters
-     E.handSpoon(x, y, ang, s)        a hand with a spoon, blade in the pan
-     E.stepBar({ label, amount })     the label strip at the bottom
+   Everything here is a PURE FUNCTION OF TIME. No Math.random(): every grain,
+   bubble, wisp and droplet comes from E.hash(seed + i), so any frame at time t
+   is 100% deterministic.
    ========================================================================== */
 (function () {
   const E = window.E;
   const P = E.PAL;
   const TAU = Math.PI * 2;
+  const FONT = '"Segoe UI", system-ui, -apple-system, Arial, sans-serif';
 
   /* --------------------------------------------------------------- helpers */
 
-  /** Deterministic scatter inside a disc. Returns [x, y, angle, order]. */
-  function scatter(x, y, r, n, seed, from) {
-    const out = [];
-    for (let i = 0; i < n; i++) {
-      const a = E.hash(seed + i * 1.71) * TAU;
-      const d = Math.sqrt(E.hash(seed + 31 + i * 2.93)) * r;
-      /* order: how far round the disc this piece sits from the pour point, so
-         an ingredient can be shown arriving as a sweep instead of a fade. */
-      const order = (((a - (from || 0)) % TAU) + TAU) % TAU / TAU;
-      out.push([x + Math.cos(a) * d, y + Math.sin(a) * d, a, order, i]);
-    }
-    return out;
-  }
-
-  /* ------------------------------------------------------------- tonal kit
-     Everything in a cooking shot is lit from the upper left. These helpers
-     turn a flat colour into something with a lit side and a shadow side. */
-
   function hexRgb(hex) {
-    const h = hex.replace('#', '');
+    const str = String(hex || '#888888').trim();
+    const rgbm = /^rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/i.exec(str);
+    if (rgbm) return [Number(rgbm[1]), Number(rgbm[2]), Number(rgbm[3])];
+    const h = str.replace('#', '');
     const n = h.length === 3 ? h.split('').map((x) => x + x).join('') : h;
-    return [parseInt(n.slice(0, 2), 16), parseInt(n.slice(2, 4), 16), parseInt(n.slice(4, 6), 16)];
+    return [
+      parseInt(n.slice(0, 2), 16) || 0,
+      parseInt(n.slice(2, 4), 16) || 0,
+      parseInt(n.slice(4, 6), 16) || 0,
+    ];
   }
 
   /** tint('#B5834F', 0.3) lightens toward white; -0.3 darkens toward black. */
@@ -65,20 +46,71 @@
     return `rgba(${r},${g},${b},${a})`;
   };
 
-  /** The light direction, shared by every piece of food. */
+  /** Linear blend between two hex colors. Returns #rrggbb when alpha is omitted. */
+  E.mixHex = function (hexA, hexB, k, a) {
+    const c = E.clamp(k, 0, 1);
+    const [r1, g1, b1] = hexRgb(hexA);
+    const [r2, g2, b2] = hexRgb(hexB);
+    const r = Math.round(r1 + (r2 - r1) * c);
+    const g = Math.round(g1 + (g2 - g1) * c);
+    const b = Math.round(b1 + (b2 - b1) * c);
+    if (a != null) return `rgba(${r},${g},${b},${a})`;
+    const hx = (v) => v.toString(16).padStart(2, '0');
+    return `#${hx(r)}${hx(g)}${hx(b)}`;
+  };
+
+  /** Fixed upper-left studio key light direction, shared by every cooking prop. */
   const LX = -0.52, LY = -0.78;
 
-  /** A soft contact shadow: a radial falloff squashed into an ellipse. */
+  /**
+   * Deterministic scatter inside a disc.
+   * Supports optional swirl (angle offset scaled by radius for organic vortex)
+   * and radial/angular appearance ordering.
+   * Returns [x, y, angle, order, i, distRatio].
+   */
+  function scatter(x, y, r, n, seed, o) {
+    o = typeof o === 'number' ? { from: o } : (o || {});
+    const swirl = o.swirl || 0;
+    const drift = o.drift || 0;
+    const radial = !!o.radial;
+    const from = o.from || 0;
+    const out = [];
+    for (let i = 0; i < n; i++) {
+      const baseA = E.hash(seed + i * 1.71) * TAU;
+      const dr = Math.sqrt(E.hash(seed + 31 + i * 2.93));
+      const d = dr * r;
+      /* Inner food rotates slightly faster when stirred, creating natural folding. */
+      const a = baseA + swirl * (1.18 - dr * 0.42);
+      const radWobble = drift ? Math.sin(swirl * 3.0 + i * 1.7) * drift * r * 0.06 : 0;
+      const dd = E.clamp(d + radWobble, 0, r * 0.98);
+      const order = radial
+        ? E.clamp(dr * 0.72 + E.hash(seed + 79 + i * 1.3) * 0.28, 0, 0.999)
+        : ((((baseA - from) % TAU) + TAU) % TAU) / TAU;
+      out.push([x + Math.cos(a) * dd, y + Math.sin(a) * dd, a, order, i, dr]);
+    }
+    return out;
+  }
+
+  /** Smooth scale-in factor for an individual piece as `appear` crosses `order`. */
+  function pieceScale(appear, order, span) {
+    const s = span == null ? 0.16 : span;
+    if (appear <= order * (1 - s)) return 0;
+    const k = E.clamp((appear - order * (1 - s)) / s, 0, 1);
+    return E.backOut(k);
+  }
+
+  /** A soft contact shadow: a radial-falloff ellipse. */
   E.softShadow = function (x, y, rx, ry, a) {
+    if (rx <= 0.5 || ry <= 0.5) return;
     const c = E.ctx;
     const al = a == null ? 0.40 : a;
     c.save();
     c.translate(x, y);
     c.scale(1, ry / rx);
-    const g = c.createRadialGradient(0, 0, rx * 0.10, 0, 0, rx);
-    g.addColorStop(0, `rgba(40,23,9,${al})`);
-    g.addColorStop(0.60, `rgba(40,23,9,${al * 0.50})`);
-    g.addColorStop(1, 'rgba(40,23,9,0)');
+    const g = c.createRadialGradient(0, 0, rx * 0.08, 0, 0, rx);
+    g.addColorStop(0, `rgba(28,15,5,${al})`);
+    g.addColorStop(0.55, `rgba(28,15,5,${al * 0.48})`);
+    g.addColorStop(1, 'rgba(28,15,5,0)');
     c.fillStyle = g;
     c.beginPath();
     c.arc(0, 0, rx, 0, TAU);
@@ -87,21 +119,22 @@
   };
 
   /**
-   * sphere3d — a small round ingredient body (a mustard seed, a turmeric
-   * grain). Gradient body, a specular dot, and an optional cast shadow.
+   * sphere3d — small round ingredient body with lit gradient, specular dot,
+   * and optional cast shadow.
    */
   E.sphere3d = function (x, y, r, o) {
     o = o || {};
+    if (r <= 0.3) return;
     const c = E.ctx;
     const col = o.fill || '#5A3A1E';
-    if (o.shadow) E.softShadow(x + r * 0.5, y + r * 0.8, r * 1.5, r * 1.1, 0.30);
+    if (o.shadow) E.softShadow(x + r * 0.45, y + r * 0.75, r * 1.45, r * 1.08, 0.28);
 
     const g = c.createRadialGradient(
-      x - r * 0.38, y - r * 0.42, r * 0.06,
-      x - r * 0.05, y - r * 0.05, r * 1.06);
-    g.addColorStop(0, o.hi || E.tint(col, 0.60));
-    g.addColorStop(0.45, E.tint(col, 0.10));
-    g.addColorStop(1, o.dk || E.tint(col, -0.45));
+      x - r * 0.36, y - r * 0.40, r * 0.05,
+      x - r * 0.04, y - r * 0.04, r * 1.08);
+    g.addColorStop(0, o.hi || E.tint(col, 0.58));
+    g.addColorStop(0.46, E.tint(col, 0.08));
+    g.addColorStop(1, o.dk || E.tint(col, -0.46));
 
     c.save();
     c.beginPath();
@@ -111,12 +144,12 @@
     c.fill();
     c.restore();
 
-    if (o.gloss !== false && r > 2.2) {
+    if (o.gloss !== false && r > 2.0) {
       c.save();
-      c.globalAlpha = 0.75 * (o.alpha == null ? 1 : o.alpha);
-      c.fillStyle = '#FFF6E2';
+      c.globalAlpha = 0.72 * (o.alpha == null ? 1 : o.alpha);
+      c.fillStyle = '#FFF7E6';
       c.beginPath();
-      c.ellipse(x - r * 0.34, y - r * 0.40, r * 0.30, r * 0.22, -0.6, 0, TAU);
+      c.ellipse(x - r * 0.33, y - r * 0.38, r * 0.29, r * 0.20, -0.55, 0, TAU);
       c.fill();
       c.restore();
     }
@@ -136,20 +169,20 @@
   /* ================================================================ surface */
 
   /**
-   * woodTop — the table the whole genre is shot on. Horizontal planks, a seam
-   * every row, long grain streaks, two knots. Cheap: ~60 strokes, no fill loops.
+   * woodTop — rich studio teak tabletop with varied plank tones, warm beveled
+   * seams, fine wood grain fibers, subtle knots, and overhead warm key lighting.
    */
   E.woodTop = function (o) {
     o = o || {};
     const c = E.ctx;
     const W = E.W, H = E.H;
-    const rows = o.rows || 9;
+    const rows = o.rows || 8;
+    const base = o.base || '#9E6E42';
 
     c.save();
-    c.fillStyle = o.base || P.wood;
+    c.fillStyle = base;
     c.fillRect(-40, -40, W + 80, H + 80);
 
-    /* planks of uneven width, so the rows do not read as a ruled grid */
     const hs = [];
     let sum = 0;
     for (let i = 0; i < rows; i++) {
@@ -161,445 +194,1156 @@
     let y = -40;
     for (let i = 0; i < rows; i++) {
       const h = (hs[i] / sum) * (H + 80);
-      const tone = E.hash(i * 3.71);
+      const tone = E.hash(i * 3.71 + 2.1);
 
-      /* each plank has its own colour: some warmer, some greyer */
-      c.fillStyle = E.tint(o.base || P.wood, (tone - 0.5) * 0.34, 0);
+      /* Plank-by-plank warm/cool teak variation (alpha = 1 so it actually renders!) */
+      const plankCol = E.tint(base, (tone - 0.5) * 0.26);
+      const pg = c.createLinearGradient(-40, y, W + 40, y + h);
+      pg.addColorStop(0, E.tint(plankCol, 0.08));
+      pg.addColorStop(0.5, plankCol);
+      pg.addColorStop(1, E.tint(plankCol, -0.10));
+      c.fillStyle = pg;
       c.fillRect(-40, y, W + 80, h);
 
-      /* a lit top edge and a shadowed bottom edge give each plank a bevel */
-      c.fillStyle = 'rgba(255,226,180,0.16)';
-      c.fillRect(-40, y + 2, W + 80, 2);
-      c.fillStyle = 'rgba(30,16,6,0.26)';
-      c.fillRect(-40, y + h - 4, W + 80, 4);
+      /* Subtle plank chamfer: soft warm highlight on top edge, shadow on bottom */
+      c.fillStyle = 'rgba(255,232,196,0.14)';
+      c.fillRect(-40, y + 1.5, W + 80, 2.2);
+      c.fillStyle = 'rgba(26,12,4,0.28)';
+      c.fillRect(-40, y + h - 3.5, W + 80, 3.5);
 
-      /* butt joints: a plank is cut into lengths, so seams stop short */
+      /* Butt joints */
       for (let j = 0; j < 2; j++) {
-        const jx = -40 + (W + 80) * (0.18 + E.hash(i * 11 + j * 5 + 7) * 0.7);
-        c.strokeStyle = 'rgba(48,28,12,0.20)';
-        c.lineWidth = 2;
+        const jx = -40 + (W + 80) * (0.14 + E.hash(i * 11 + j * 5 + 7) * 0.72);
+        c.strokeStyle = 'rgba(34,18,7,0.22)';
+        c.lineWidth = 1.8;
         c.beginPath();
         c.moveTo(jx, y + 2);
-        c.lineTo(jx + (E.hash(i * 3 + j) - 0.5) * 6, y + h - 2);
+        c.lineTo(jx + (E.hash(i * 3 + j) - 0.5) * 3, y + h - 2);
+        c.stroke();
+        c.strokeStyle = 'rgba(255,226,184,0.08)';
+        c.beginPath();
+        c.moveTo(jx + 2, y + 2);
+        c.lineTo(jx + 2 + (E.hash(i * 3 + j) - 0.5) * 3, y + h - 2);
         c.stroke();
       }
 
-      /* seam between planks */
-      c.strokeStyle = 'rgba(40,22,10,0.42)';
-      c.lineWidth = 3;
+      /* Fine seam between planks */
+      c.strokeStyle = 'rgba(28,14,5,0.44)';
+      c.lineWidth = 2.2;
       c.beginPath();
       c.moveTo(-40, y);
       c.lineTo(W + 40, y);
       c.stroke();
 
-      /* grain: long, slightly wandering lines, dark and light mixed */
-      for (let g = 0; g < 8; g++) {
-        const gy = y + 10 + ((g + 0.5) * (h - 20)) / 8 + E.hash(i * 13 + g) * 6;
-        const amp = 1.5 + E.hash(i * 5 + g) * 4;
-        const pts = [];
-        for (let s = 0; s <= 9; s++) {
-          const px = -40 + ((W + 80) * s) / 9;
-          pts.push([px, gy + Math.sin(s * 1.3 + i * 2 + g * 0.7) * amp]);
+      /* Organic wood-grain bands (smooth native bezier strokes, zero boil jitter) */
+      for (let g = 0; g < 11; g++) {
+        const gy = y + 8 + ((g + 0.5) * (h - 16)) / 11 + (E.hash(i * 13 + g) - 0.5) * 8;
+        const amp = 1.4 + E.hash(i * 5 + g) * 5.2;
+        const freq = 0.9 + E.hash(i * 7 + g) * 0.9;
+        const phase = i * 2.1 + g * 0.85;
+        c.beginPath();
+        for (let s = 0; s <= 12; s++) {
+          const px = -40 + ((W + 80) * s) / 12;
+          const py = gy + Math.sin(s * freq + phase) * amp;
+          if (s === 0) c.moveTo(px, py);
+          else c.lineTo(px, py);
         }
-        E.stroke(pts, {
-          color: (g + i) % 3 === 0 ? '#D8AC7C' : '#6E4520',
-          w: 1 + E.hash(i * 9 + g) * 2.2,
-          seed: i * 40 + g,
-          amp: 0.8,
-          alpha: 0.10 + E.hash(i * 17 + g) * 0.12,
-          smooth: true,
-        });
+        c.strokeStyle = (g + i) % 3 === 0
+          ? `rgba(232,188,136,${0.08 + E.hash(i * 17 + g) * 0.08})`
+          : `rgba(68,38,16,${0.09 + E.hash(i * 19 + g) * 0.11})`;
+        c.lineWidth = 0.9 + E.hash(i * 9 + g) * 2.4;
+        c.stroke();
       }
 
       y += h;
     }
 
-    /* knots */
+    /* Subtle knots */
     for (let k = 0; k < 2; k++) {
-      const kx = 120 + E.hash(101 + k) * (W - 240);
+      const kx = 140 + E.hash(101 + k) * (W - 280);
       const ky = 180 + E.hash(202 + k) * (H - 360);
-      E.circle(kx, ky, 17, {
-        ry: 9, fill: '#7A5028', ink: null, alpha: 0.22, seed: 110 + k, amp: 1.4,
-      });
-      E.circle(kx, ky, 30, {
-        ry: 16, fill: null, ink: '#7A5028', lw: 2, alpha: 0.16, seed: 112 + k, amp: 1.4,
-      });
+      const kg = c.createRadialGradient(kx, ky, 2, kx, ky, 24);
+      kg.addColorStop(0, 'rgba(54,28,10,0.30)');
+      kg.addColorStop(0.55, 'rgba(84,48,20,0.14)');
+      kg.addColorStop(1, 'rgba(84,48,20,0)');
+      c.save();
+      c.translate(kx, ky);
+      c.scale(1.6, 0.72);
+      c.fillStyle = kg;
+      c.beginPath();
+      c.arc(0, 0, 24, 0, TAU);
+      c.fill();
+      c.restore();
     }
 
-    /* the room light falls from the upper left; the corners fall off */
-    const lg = c.createLinearGradient(0, 0, W * 0.75, H);
-    lg.addColorStop(0, 'rgba(255,238,200,0.20)');
+    /* Warm directional studio key light from upper left */
+    const lg = c.createLinearGradient(0, 0, W * 0.82, H);
+    lg.addColorStop(0, 'rgba(255,242,210,0.22)');
     lg.addColorStop(0.45, 'rgba(255,238,200,0.03)');
-    lg.addColorStop(1, 'rgba(28,14,5,0.30)');
+    lg.addColorStop(1, 'rgba(20,9,2,0.34)');
     c.fillStyle = lg;
     c.fillRect(-40, -40, W + 80, H + 80);
 
+    /* Studio lens vignette */
     const vg = c.createRadialGradient(
-      W * 0.42, H * 0.36, Math.min(W, H) * 0.30,
-      W * 0.50, H * 0.52, Math.max(W, H) * 0.80);
+      W * 0.45, H * 0.42, Math.min(W, H) * 0.28,
+      W * 0.50, H * 0.50, Math.max(W, H) * 0.78);
     vg.addColorStop(0, 'rgba(0,0,0,0)');
-    vg.addColorStop(1, 'rgba(22,11,3,0.34)');
+    vg.addColorStop(0.75, 'rgba(20,10,3,0.12)');
+    vg.addColorStop(1, 'rgba(18,8,2,0.40)');
     c.fillStyle = vg;
     c.fillRect(-40, -40, W + 80, H + 80);
 
     c.restore();
   };
 
-  /** hobTop — the dark induction plate the pan sits on. */
+  /**
+   * tableAccents — subtle kitchen styling props peeking at the corners of the
+   * tabletop (a folded Param Kisan forest-green linen cloth & a wooden spice
+   * coaster) so the cooking frame feels like a real overhead culinary studio.
+   */
+  E.tableAccents = function (o) {
+    o = o || {};
+    const c = E.ctx;
+    const slide = o.slide || 0; // 0 = present, 1 = slid away
+    if (slide >= 0.99) return;
+    const dx = -slide * 260;
+
+    /* Folded woven linen kitchen towel peeking from bottom-left corner */
+    c.save();
+    c.translate(-68 + dx, 760);
+    c.rotate(-0.24);
+    E.softShadow(12, 16, 150, 96, 0.34);
+    const tg = c.createLinearGradient(-120, -80, 140, 90);
+    tg.addColorStop(0, '#3D7358');
+    tg.addColorStop(0.55, P.forest);
+    tg.addColorStop(1, '#1D3C2D');
+    c.beginPath();
+    c.roundRect(-120, -76, 260, 152, 14);
+    c.fillStyle = tg;
+    c.fill();
+    c.lineWidth = 2;
+    c.strokeStyle = 'rgba(20,42,30,0.55)';
+    c.stroke();
+
+    /* Subtle cream woven stripe & linen thread texture */
+    c.save();
+    c.beginPath();
+    c.roundRect(-120, -76, 260, 152, 14);
+    c.clip();
+    c.fillStyle = 'rgba(241,236,226,0.22)';
+    c.fillRect(68, -80, 14, 160);
+    c.fillRect(90, -80, 5, 160);
+    c.strokeStyle = 'rgba(255,250,240,0.06)';
+    c.lineWidth = 1;
+    for (let x = -115; x < 140; x += 8) {
+      c.beginPath();
+      c.moveTo(x, -76);
+      c.lineTo(x, 76);
+      c.stroke();
+    }
+    for (let y = -72; y < 76; y += 8) {
+      c.beginPath();
+      c.moveTo(-120, y);
+      c.lineTo(140, y);
+      c.stroke();
+    }
+    c.restore();
+    c.restore();
+  };
+
+  /**
+   * hobTop — sleek matte-black ceramic induction cooktop with brushed metal
+   * bezel, glass reflection, touch controls, and pulsing radiant heat coil.
+   */
   E.hobTop = function (x, y, w, h, o) {
     o = o || {};
     const c = E.ctx;
     const cx = x + w / 2, cy = y + h / 2;
+    const t = o.t == null ? E.T : o.t;
+    const glow = o.glow == null ? 0 : o.glow;
 
-    E.rr(x, y, w, h, 34, { fill: '#232226', ink: P.ink, lw: 6, seed: 71 });
+    c.save();
+    /* Soft drop shadow grounding the hob on wood */
+    E.softShadow(cx + 8, cy + 16, w * 0.56, h * 0.54, 0.48);
 
-    /* the burner zone */
-    E.circle(cx, cy, Math.min(w, h) * 0.33, {
-      fill: '#1C1B1F', ink: '#33323A', lw: 5, seed: 72, amp: 1.0,
-    });
-    E.circle(cx, cy, Math.min(w, h) * 0.330, {
-      fill: null, ink: '#3D3C45', lw: 2, alpha: 0.7, seed: 73, amp: 0.8,
-    });
+    /* Outer brushed dark metallic bezel */
+    const frameG = c.createLinearGradient(x, y, x + w, y + h);
+    frameG.addColorStop(0, '#46464E');
+    frameG.addColorStop(0.35, '#25252A');
+    frameG.addColorStop(1, '#141418');
+    c.beginPath();
+    c.roundRect(x, y, w, h, 34);
+    c.fillStyle = frameG;
+    c.fill();
+    c.lineWidth = 3;
+    c.strokeStyle = 'rgba(12,12,15,0.9)';
+    c.stroke();
 
-    /* control strip along the far edge */
-    const sy = y + 16;
-    E.rr(x + 18, sy, w - 36, 54, 14, { fill: '#2C2B31', ink: '#151418', lw: 3, seed: 74 });
-    for (let i = 0; i < 3; i++) {
-      const kx = x + 52 + i * 42;
-      E.circle(kx, sy + 27, 11, {
-        fill: '#3A3941', ink: '#121116', lw: 2, seed: 75 + i, amp: 0.4,
-      });
-      E.circle(kx, sy + 24, 3, { fill: '#66666F', ink: null, seed: 79 + i, amp: 0.3 });
-    }
-    /* a couple of printed dashes, so the strip reads as a control panel */
+    /* Inner ceramic glass plate */
+    const pad = 10;
+    const glassG = c.createLinearGradient(x + pad, y + pad, x + w - pad, y + h - pad);
+    glassG.addColorStop(0, '#2B2B31');
+    glassG.addColorStop(0.45, '#1D1D22');
+    glassG.addColorStop(1, '#141418');
+    c.beginPath();
+    c.roundRect(x + pad, y + pad, w - pad * 2, h - pad * 2, 26);
+    c.fillStyle = glassG;
+    c.fill();
+
+    /* Subtle glass diagonal specular sheen */
+    c.save();
+    c.beginPath();
+    c.roundRect(x + pad, y + pad, w - pad * 2, h - pad * 2, 26);
+    c.clip();
+    const sheenG = c.createLinearGradient(x, y, x + w * 0.7, y + h * 0.7);
+    sheenG.addColorStop(0, 'rgba(255,255,255,0.09)');
+    sheenG.addColorStop(0.32, 'rgba(255,255,255,0.02)');
+    sheenG.addColorStop(0.33, 'rgba(255,255,255,0)');
+    sheenG.addColorStop(1, 'rgba(255,255,255,0)');
+    c.fillStyle = sheenG;
+    c.fillRect(x, y, w, h);
+    c.restore();
+
+    /* Burner zone markings */
+    const br = Math.min(w, h) * 0.35;
+    c.strokeStyle = 'rgba(180,185,196,0.22)';
+    c.lineWidth = 2.5;
+    c.beginPath();
+    c.arc(cx, cy + 8, br, 0, TAU);
+    c.stroke();
+    c.setLineDash([12, 10]);
+    c.strokeStyle = 'rgba(180,185,196,0.16)';
+    c.lineWidth = 1.6;
+    c.beginPath();
+    c.arc(cx, cy + 8, br * 0.76, 0, TAU);
+    c.stroke();
+    c.setLineDash([]);
+
+    /* Crosshair ticks */
     for (let i = 0; i < 4; i++) {
-      E.stroke([[x + w - 190 + i * 26, sy + 22], [x + w - 178 + i * 26, sy + 33]], {
-        color: '#4B4A54', w: 3, seed: 84 + i, alpha: 0.8,
-      });
+      const a = (i * Math.PI) / 2;
+      c.strokeStyle = 'rgba(190,195,205,0.24)';
+      c.lineWidth = 2;
+      c.beginPath();
+      c.moveTo(cx + Math.cos(a) * (br - 10), cy + 8 + Math.sin(a) * (br - 10));
+      c.lineTo(cx + Math.cos(a) * (br + 10), cy + 8 + Math.sin(a) * (br + 10));
+      c.stroke();
     }
-    if (o.glow) {
-      /* a faint warm ring while the flame is on */
-      E.circle(cx, cy, Math.min(w, h) * 0.30, {
-        fill: null, ink: P.flame, lw: 6, alpha: 0.10 * o.glow, seed: 88, amp: 1.0,
-      });
+
+    /* Radiant warm induction glow when flame/heat is on */
+    if (glow > 0.01) {
+      const pulse = 0.88 + 0.12 * Math.sin(t * 5.2);
+      const rg = c.createRadialGradient(cx, cy + 8, br * 0.15, cx, cy + 8, br * 1.15);
+      rg.addColorStop(0, `rgba(255,112,48,${0.26 * glow * pulse})`);
+      rg.addColorStop(0.65, `rgba(235,72,28,${0.18 * glow * pulse})`);
+      rg.addColorStop(1, 'rgba(235,72,28,0)');
+      c.fillStyle = rg;
+      c.beginPath();
+      c.arc(cx, cy + 8, br * 1.15, 0, TAU);
+      c.fill();
     }
+
+    /* Touch control strip along top edge */
+    const sy = y + 20;
+    c.fillStyle = 'rgba(14,14,18,0.72)';
+    c.beginPath();
+    c.roundRect(x + 26, sy, w - 52, 42, 12);
+    c.fill();
+    c.strokeStyle = 'rgba(255,255,255,0.07)';
+    c.lineWidth = 1;
+    c.stroke();
+
+    /* Touch buttons & active LED */
+    for (let i = 0; i < 3; i++) {
+      const kx = x + 56 + i * 38;
+      c.fillStyle = '#2B2B33';
+      c.beginPath();
+      c.arc(kx, sy + 21, 10, 0, TAU);
+      c.fill();
+      c.fillStyle = i === 0 && glow > 0.05 ? '#FF6B42' : '#6A6A76';
+      c.beginPath();
+      c.arc(kx, sy + 21, 3.2, 0, TAU);
+      c.fill();
+    }
+    /* Digital heat level bars */
+    for (let i = 0; i < 5; i++) {
+      const lit = glow > 0.05 && i < Math.ceil(glow * 5);
+      c.fillStyle = lit ? '#FF7D45' : '#3C3C46';
+      c.beginPath();
+      c.roundRect(x + w - 160 + i * 22, sy + 14, 13, 14, 3);
+      c.fill();
+    }
+    c.restore();
+  };
+
+  /**
+   * burnerTop — sleek tabletop stove base + cast-iron grate under the kadhai.
+   * When `flame > 0`, a subtle warm-blue gas/induction heat aura peeks out
+   * around the pan base so the viewer feels live cooking heat.
+   */
+  E.burnerTop = function (x, y, r, o) {
+    o = o || {};
+    const c = E.ctx;
+    const t = o.t == null ? E.T : o.t;
+    const flame = o.flame == null ? 0.8 : o.flame;
+    const w = r * 2.38, h = r * 2.24;
+
+    c.save();
+    /* Matte dark stove body centered under pan */
+    E.hobTop(x - w / 2, y - h / 2 - 14, w, h, { glow: flame * 0.75, t });
+
+    /* Subtle animated flame/heat corona peeking just beyond pan rim */
+    if (flame > 0.02) {
+      const flicker = 0.86 + 0.14 * Math.sin(t * 11.5);
+      const fg = c.createRadialGradient(x, y, r * 0.84, x, y, r * 1.14);
+      fg.addColorStop(0, `rgba(255,126,52,${0.20 * flame * flicker})`);
+      fg.addColorStop(0.55, `rgba(89,169,230,${0.16 * flame * flicker})`);
+      fg.addColorStop(1, 'rgba(89,169,230,0)');
+      c.fillStyle = fg;
+      c.beginPath();
+      c.arc(x, y, r * 1.14, 0, TAU);
+      c.fill();
+    }
+
+    /* 4-prong cast-iron grate tips peeking diagonally at 45° corners */
+    for (let i = 0; i < 4; i++) {
+      const a = Math.PI / 4 + (i * Math.PI) / 2;
+      c.save();
+      c.translate(x, y);
+      c.rotate(a);
+      c.fillStyle = '#1E1D21';
+      c.strokeStyle = 'rgba(255,255,255,0.12)';
+      c.lineWidth = 1.5;
+      c.beginPath();
+      c.roundRect(r * 0.72, -10, r * 0.42, 20, 7);
+      c.fill();
+      c.stroke();
+      c.restore();
+    }
+    c.restore();
   };
 
   /* ================================================================ vessels */
 
   /**
-   * kadhai — the black non-stick pan seen from above. (x, y) is the centre of
-   * the rim, r the outside radius. Handles stick out left and right.
+   * kadhai — studio-grade dark seasoned/non-stick Indian kadhai with forged
+   * riveted side loop handles, metallic lip sheen, deep sloped walls, and fine
+   * granite non-stick surface texture.
    */
   E.kadhai = function (x, y, r, o) {
     o = o || {};
     const seed = o.seed == null ? 400 : o.seed;
     const c = E.ctx;
 
-    /* contact shadow: soft, and pushed away from the light */
-    E.softShadow(x + r * 0.07, y + r * 0.14, r * 1.24, r * 1.18, 0.52);
+    /* Grounding contact shadow */
+    E.softShadow(x + r * 0.06, y + r * 0.12, r * 1.24, r * 1.18, 0.56);
 
-    /* handles first, so the body covers their inner ends */
+    /* Sculpted brushed-steel side loop handles with riveted brackets */
     for (const side of [-1, 1]) {
-      const hx = x + side * (r + 52);
-      const hw = 128, hh = 46;
-      E.softShadow(hx + 4, y + 18, hw * 0.62, 26, 0.26);
-      E.rr(hx - hw / 2, y - hh / 2, hw, hh, 22, {
-        fill: o.handle || P.steel, ink: P.ink, lw: 5, seed: seed + 2 + side, amp: 0.6,
-      });
       c.save();
-      E._trace(c, E.rrPts(hx - hw / 2 + 4, y - hh / 2 + 4, hw - 8, hh - 8, 18), true, true);
-      c.clip();
-      const hg = c.createLinearGradient(0, y - hh / 2, 0, y + hh / 2);
-      hg.addColorStop(0, 'rgba(255,255,255,0.62)');
-      hg.addColorStop(0.42, 'rgba(255,255,255,0.06)');
-      hg.addColorStop(1, 'rgba(18,12,6,0.36)');
+      c.translate(x + side * r, y);
+      c.scale(side, 1);
+
+      /* Handle shadow */
+      E.softShadow(46, 16, 68, 30, 0.30);
+
+      /* Outer curved loop handle */
+      const hw = 108, hh = 46;
+      const hg = c.createLinearGradient(0, -hh / 2, 0, hh / 2);
+      hg.addColorStop(0, '#ECEFF1');
+      hg.addColorStop(0.28, '#C8D0D4');
+      hg.addColorStop(0.65, '#7F888E');
+      hg.addColorStop(1, '#3A3E42');
+
+      c.beginPath();
+      c.roundRect(-8, -hh / 2, hw, hh, 22);
       c.fillStyle = hg;
-      c.fillRect(hx - hw, y - hh, hw * 2, hh * 2);
+      c.fill();
+      c.lineWidth = 3.2;
+      c.strokeStyle = 'rgba(20,18,16,0.82)';
+      c.stroke();
+
+      /* Cutout inside loop handle so it looks like a real steel kadhai handle! */
+      c.beginPath();
+      c.roundRect(18, -hh * 0.24, hw - 44, hh * 0.48, 10);
+      c.fillStyle = 'rgba(24,18,14,0.68)';
+      c.fill();
+      c.strokeStyle = 'rgba(255,255,255,0.28)';
+      c.lineWidth = 1.6;
+      c.stroke();
+
+      /* Top specular glint along handle */
+      c.strokeStyle = 'rgba(255,255,255,0.58)';
+      c.lineWidth = 3;
+      c.lineCap = 'round';
+      c.beginPath();
+      c.moveTo(14, -hh / 2 + 6);
+      c.lineTo(hw - 26, -hh / 2 + 6);
+      c.stroke();
+
+      /* Riveted mounting bracket */
+      c.fillStyle = '#52565C';
+      c.beginPath();
+      c.roundRect(-14, -22, 24, 44, 6);
+      c.fill();
+      c.strokeStyle = 'rgba(20,18,16,0.7)';
+      c.lineWidth = 2;
+      c.stroke();
+      for (const ry of [-11, 11]) {
+        E.sphere3d(-2, ry, 4.5, { fill: '#BCC4C8', gloss: true });
+      }
       c.restore();
     }
 
-    /* body, then the lit lip, then the cooking surface */
-    E.circle(x, y, r, { fill: P.pan, ink: P.ink, lw: 9, seed: seed + 6, amp: 1.0 });
-
+    /* Outer pan body with crisp metallic rolled rim */
     c.save();
     c.beginPath();
-    c.arc(x, y, r * 0.985, 0, TAU);
-    c.clip();
-    const lip = c.createLinearGradient(x + LX * r, y + LY * r, x - LX * r, y - LY * r);
-    lip.addColorStop(0, 'rgba(255,255,255,0.34)');
-    lip.addColorStop(0.42, 'rgba(255,255,255,0.06)');
-    lip.addColorStop(1, 'rgba(0,0,0,0.44)');
-    c.fillStyle = lip;
-    c.fillRect(x - r, y - r, r * 2, r * 2);
-    c.restore();
-
-    c.save();
-    c.beginPath();
-    c.arc(x, y, r * 0.868, 0, TAU);
-    c.clip();
-    const surf = c.createRadialGradient(
-      x + LX * r * 0.40, y + LY * r * 0.40, r * 0.10,
-      x, y, r * 0.95);
-    surf.addColorStop(0, E.tint('#4A4A52', 0.12));
-    surf.addColorStop(0.55, o.surface || P.panIn);
-    surf.addColorStop(1, '#212125');
-    c.fillStyle = surf;
-    c.fillRect(x - r, y - r, r * 2, r * 2);
-
-    /* the wall, between the surface and the lip */
-    const wall = c.createLinearGradient(x + LX * r, y + LY * r, x - LX * r, y - LY * r);
-    wall.addColorStop(0, 'rgba(0,0,0,0.28)');
-    wall.addColorStop(0.5, 'rgba(0,0,0,0.52)');
-    wall.addColorStop(1, 'rgba(0,0,0,0.72)');
-    c.strokeStyle = wall;
-    c.lineWidth = r * 0.10;
-    c.beginPath();
-    c.arc(x, y, r * 0.905, 0, TAU);
+    c.arc(x, y, r, 0, TAU);
+    const rimG = c.createLinearGradient(x + LX * r, y + LY * r, x - LX * r, y - LY * r);
+    rimG.addColorStop(0, '#6B6D74');
+    rimG.addColorStop(0.28, '#3B3C42');
+    rimG.addColorStop(0.72, '#1E1E22');
+    rimG.addColorStop(1, '#121215');
+    c.fillStyle = rimG;
+    c.fill();
+    c.lineWidth = 4.5;
+    c.strokeStyle = '#141312';
     c.stroke();
     c.restore();
 
-    /* specular sweeps on the lip and the far wall */
+    /* Sloped inner wall + recessed cooking floor */
+    c.save();
+    c.beginPath();
+    c.arc(x, y, r * 0.945, 0, TAU);
+    c.clip();
+
+    const wallG = c.createLinearGradient(x + LX * r, y + LY * r, x - LX * r, y - LY * r);
+    wallG.addColorStop(0, '#1B1B1F');
+    wallG.addColorStop(0.50, '#2B2B31');
+    wallG.addColorStop(1, '#4C4D55');
+    c.fillStyle = wallG;
+    c.fillRect(x - r, y - r, r * 2, r * 2);
+
+    /* Cooking floor */
+    const floorR = r * 0.868;
+    const surf = c.createRadialGradient(
+      x + LX * r * 0.34, y + LY * r * 0.34, r * 0.08,
+      x, y, floorR * 1.06);
+    surf.addColorStop(0, '#44454C');
+    surf.addColorStop(0.55, o.surface || '#2F3035');
+    surf.addColorStop(0.88, '#202024');
+    surf.addColorStop(1, '#151518');
+    c.fillStyle = surf;
+    c.beginPath();
+    c.arc(x, y, floorR, 0, TAU);
+    c.fill();
+
+    /* Ambient occlusion ring where sloped wall meets floor */
+    const ao = c.createRadialGradient(x, y, floorR * 0.78, x, y, floorR * 1.02);
+    ao.addColorStop(0, 'rgba(0,0,0,0)');
+    ao.addColorStop(1, 'rgba(0,0,0,0.48)');
+    c.fillStyle = ao;
+    c.beginPath();
+    c.arc(x, y, floorR, 0, TAU);
+    c.fill();
+
+    /* Subtle machined concentric turning rings on pan base */
+    c.strokeStyle = 'rgba(255,255,255,0.025)';
+    c.lineWidth = 1.2;
+    for (let k = 1; k <= 10; k++) {
+      c.beginPath();
+      c.arc(x, y, floorR * (k / 10.5), 0, TAU);
+      c.stroke();
+    }
+
+    /* Fine granite non-stick micro-speckle */
+    for (let i = 0; i < 110; i++) {
+      const a = E.hash(seed + i * 1.37) * TAU;
+      const d = Math.sqrt(E.hash(seed + 60 + i * 2.11)) * floorR * 0.94;
+      const sz = 1.0 + E.hash(seed + 90 + i) * 1.9;
+      c.fillStyle = E.hash(seed + 130 + i) < 0.65
+        ? 'rgba(185,190,200,0.18)'
+        : 'rgba(15,15,18,0.32)';
+      c.beginPath();
+      c.arc(x + Math.cos(a) * d, y + Math.sin(a) * d, sz, 0, TAU);
+      c.fill();
+    }
+    c.restore();
+
+    /* Crisp brushed-steel rim specular sweeps */
     c.save();
     c.lineCap = 'round';
     c.beginPath();
-    c.arc(x, y, r * 0.972, -2.62, -1.30);
-    c.lineWidth = r * 0.030;
-    c.strokeStyle = 'rgba(255,255,255,0.22)';
+    c.arc(x, y, r * 0.972, -2.65, -1.18);
+    c.lineWidth = r * 0.024;
+    c.strokeStyle = 'rgba(255,255,255,0.42)';
     c.stroke();
     c.beginPath();
-    c.arc(x, y, r * 0.858, 0.62, 1.55);
-    c.lineWidth = r * 0.018;
-    c.strokeStyle = 'rgba(255,255,255,0.10)';
+    c.arc(x, y, r * 0.968, 0.45, 1.35);
+    c.lineWidth = r * 0.014;
+    c.strokeStyle = 'rgba(255,255,255,0.16)';
+    c.stroke();
+    c.beginPath();
+    c.arc(x, y, r * 0.870, 0.35, 1.85);
+    c.lineWidth = r * 0.015;
+    c.strokeStyle = 'rgba(255,255,255,0.12)';
     c.stroke();
     c.restore();
-
-    /* non-stick speckle */
-    for (let i = 0; i < 46; i++) {
-      const a = E.hash(seed + i * 1.37) * TAU;
-      const d = Math.sqrt(E.hash(seed + 60 + i * 2.11)) * r * 0.82;
-      E.circle(x + Math.cos(a) * d, y + Math.sin(a) * d, 1.6 + E.hash(seed + 90 + i) * 2.4, {
-        fill: '#55555C', ink: null, alpha: 0.38, seed: seed + 100 + i, amp: 0.3,
-      });
-    }
   };
 
-  /** tawa — a flat iron plate with one long handle. */
+  /** tawa — a seasoned cast-iron flat griddle with a riveted wooden handle. */
   E.tawa = function (x, y, r, o) {
     o = o || {};
     const seed = o.seed == null ? 430 : o.seed;
-    E.circle(x + 5, y + 12, r * 1.02, {
-      fill: 'rgba(40,24,10,0.26)', ink: null, seed: seed, amp: 1.0,
-    });
-    E.stroke([[x + r * 0.9, y], [x + r * 1.5, y]], {
-      color: P.ink, w: 26, seed: seed + 1, amp: 0.6,
-    });
-    E.stroke([[x + r * 0.9, y], [x + r * 1.5, y]], {
-      color: '#4A4038', w: 16, seed: seed + 1, amp: 0.6,
-    });
-    E.circle(x, y, r, { fill: '#3A3632', ink: P.ink, lw: 8, seed: seed + 2, amp: 1.0 });
-    E.circle(x, y, r * 0.88, { fill: '#4B4642', ink: null, seed: seed + 3, amp: 1.0 });
+    const c = E.ctx;
+    E.softShadow(x + 6, y + 14, r * 1.12, r * 1.08, 0.42);
+    c.save();
+    /* Handle */
+    const hg = c.createLinearGradient(x + r * 0.8, y - 14, x + r * 0.8, y + 14);
+    hg.addColorStop(0, '#7A5434');
+    hg.addColorStop(0.5, '#53351D');
+    hg.addColorStop(1, '#311D0E');
+    c.fillStyle = hg;
+    c.beginPath();
+    c.roundRect(x + r * 0.82, y - 14, r * 0.86, 28, 12);
+    c.fill();
+    c.lineWidth = 2.6;
+    c.strokeStyle = '#1B1410';
+    c.stroke();
+
+    /* Cast iron body */
+    const bg = c.createRadialGradient(x + LX * r * 0.3, y + LY * r * 0.3, r * 0.1, x, y, r);
+    bg.addColorStop(0, '#524E4A');
+    bg.addColorStop(0.7, '#34312E');
+    bg.addColorStop(1, '#1E1C1A');
+    c.fillStyle = bg;
+    c.beginPath();
+    c.arc(x, y, r, 0, TAU);
+    c.fill();
+    c.lineWidth = 4;
+    c.strokeStyle = '#151412';
+    c.stroke();
+
+    c.strokeStyle = 'rgba(255,255,255,0.18)';
+    c.lineWidth = 3;
+    c.beginPath();
+    c.arc(x, y, r * 0.94, -2.5, -1.3);
+    c.stroke();
+    c.restore();
   };
 
-  /** saucepan — a deep pan with a single side handle. */
+  /** saucepan — brushed stainless steel saucepan with dark handle. */
   E.saucepan = function (x, y, r, o) {
     o = o || {};
-    const seed = o.seed == null ? 440 : o.seed;
-    E.circle(x + 5, y + 12, r * 1.01, {
-      fill: 'rgba(40,24,10,0.28)', ink: null, seed, amp: 1.0,
-    });
-    E.stroke([[x + r * 0.92, y], [x + r * 1.62, y]], {
-      color: P.ink, w: 30, seed: seed + 1, amp: 0.6,
-    });
-    E.stroke([[x + r * 0.92, y], [x + r * 1.62, y]], {
-      color: P.steel, w: 20, seed: seed + 1, amp: 0.6,
-    });
-    E.circle(x, y, r, { fill: P.steel, ink: P.ink, lw: 8, seed: seed + 2, amp: 1.0 });
-    E.circle(x, y, r * 0.84, { fill: '#B4BCC0', ink: null, seed: seed + 3, amp: 1.0 });
-    E.circle(x, y, r * 0.84, {
-      fill: o.fill || P.panIn, ink: null, seed: seed + 4, alpha: o.fill ? 1 : 0.55, amp: 1.0,
-    });
+    const c = E.ctx;
+    E.softShadow(x + 6, y + 14, r * 1.12, r * 1.08, 0.42);
+    c.save();
+    c.fillStyle = '#2B2B30';
+    c.beginPath();
+    c.roundRect(x + r * 0.88, y - 13, r * 0.86, 26, 11);
+    c.fill();
+    c.strokeStyle = '#141416';
+    c.lineWidth = 2.6;
+    c.stroke();
+
+    const rg = c.createLinearGradient(x - r, y - r, x + r, y + r);
+    rg.addColorStop(0, '#EFF3F5');
+    rg.addColorStop(0.5, '#BDC5C9');
+    rg.addColorStop(1, '#717A80');
+    c.fillStyle = rg;
+    c.beginPath();
+    c.arc(x, y, r, 0, TAU);
+    c.fill();
+    c.lineWidth = 3.5;
+    c.strokeStyle = '#232629';
+    c.stroke();
+
+    const ig = c.createRadialGradient(x + LX * r * 0.2, y + LY * r * 0.2, r * 0.1, x, y, r * 0.86);
+    ig.addColorStop(0, o.fill || '#9AA3A8');
+    ig.addColorStop(1, '#5D656B');
+    c.fillStyle = ig;
+    c.beginPath();
+    c.arc(x, y, r * 0.86, 0, TAU);
+    c.fill();
+    c.restore();
   };
 
-  /** bowlTop — a steel bowl, optionally holding something. (x,y) = centre. */
+  /**
+   * brassBowl — traditional burnished Indian brass mixing vessel (panchamrit
+   * patra) with hammered golden-brass rim, tin-lined (kalai) pewter interior,
+   * and a subtle hand-woven coaster ring underneath.
+   */
+  E.brassBowl = function (x, y, r, o) {
+    o = o || {};
+    const seed = o.seed == null ? 420 : o.seed;
+    const c = E.ctx;
+
+    /* Grounded ambient + contact shadow on teak tabletop */
+    E.softShadow(x + r * 0.07, y + r * 0.14, r * 1.20, r * 1.14, 0.50);
+    E.softShadow(x + r * 0.02, y + r * 0.05, r * 1.04, r * 1.01, 0.34);
+
+    /* Subtle braided natural jute/cane trivet ring peeking gently under bowl */
+    if (o.trivet !== false) {
+      c.save();
+      const tr = r * 1.055;
+      const tg = c.createLinearGradient(x + LX * tr, y + LY * tr, x - LX * tr, y - LY * tr);
+      tg.addColorStop(0, '#C79B62');
+      tg.addColorStop(0.5, '#9A6F3B');
+      tg.addColorStop(1, '#5D3F1C');
+      c.beginPath();
+      c.arc(x, y, tr, 0, TAU);
+      c.fillStyle = tg;
+      c.fill();
+      c.lineWidth = 2;
+      c.strokeStyle = 'rgba(42,24,10,0.45)';
+      c.stroke();
+
+      /* Subtle woven notches around trivet perimeter */
+      c.strokeStyle = 'rgba(255,232,190,0.16)';
+      c.lineWidth = 1.6;
+      for (let i = 0; i < 36; i++) {
+        const a = (i / 36) * TAU;
+        c.beginPath();
+        c.moveTo(x + Math.cos(a) * (tr - 9), y + Math.sin(a) * (tr - 9));
+        c.lineTo(x + Math.cos(a + 0.04) * (tr - 1), y + Math.sin(a + 0.04) * (tr - 1));
+        c.stroke();
+      }
+      c.restore();
+    }
+
+    /* Outer rolled antique brass rim */
+    c.save();
+    const rimG = c.createLinearGradient(x + LX * r, y + LY * r, x - LX * r, y - LY * r);
+    rimG.addColorStop(0, '#FAEAAB');
+    rimG.addColorStop(0.28, '#DFB454');
+    rimG.addColorStop(0.68, '#A97920');
+    rimG.addColorStop(1, '#5D3E0C');
+    c.beginPath();
+    c.arc(x, y, r, 0, TAU);
+    c.fillStyle = rimG;
+    c.fill();
+    c.lineWidth = 3.2;
+    c.strokeStyle = 'rgba(44,28,8,0.72)';
+    c.stroke();
+
+    /* Concentric hammered brass lip ridge */
+    c.beginPath();
+    c.arc(x, y, r * 0.962, 0, TAU);
+    c.lineWidth = r * 0.012;
+    c.strokeStyle = 'rgba(72,44,8,0.28)';
+    c.stroke();
+    c.restore();
+
+    /* Sloped inner wall + tin-lined (kalai) recessed mixing floor */
+    c.save();
+    c.beginPath();
+    c.arc(x, y, r * 0.942, 0, TAU);
+    c.clip();
+
+    const wallG = c.createLinearGradient(x + LX * r, y + LY * r, x - LX * r, y - LY * r);
+    wallG.addColorStop(0, '#725016');
+    wallG.addColorStop(0.45, '#AF822F');
+    wallG.addColorStop(1, '#EAC878');
+    c.fillStyle = wallG;
+    c.fillRect(x - r, y - r, r * 2, r * 2);
+
+    /* Subtle hand-hammered brass dimples along sloped inner wall */
+    for (let i = 0; i < 42; i++) {
+      const a = (i / 42) * TAU;
+      const d = r * (0.895 + (i % 2) * 0.018);
+      const hx = x + Math.cos(a) * d;
+      const hy = y + Math.sin(a) * d;
+      c.fillStyle = i % 2 === 0 ? 'rgba(255,244,200,0.16)' : 'rgba(64,40,8,0.16)';
+      c.beginPath();
+      c.arc(hx, hy, r * 0.022, 0, TAU);
+      c.fill();
+    }
+
+    /* Kalai pewter/silvered interior floor (gives crisp contrast for dairy + ghee) */
+    const floorR = r * 0.868;
+    const surf = c.createRadialGradient(
+      x + LX * r * 0.30, y + LY * r * 0.30, r * 0.08,
+      x, y, floorR * 1.05
+    );
+    surf.addColorStop(0, '#B9B3A6');
+    surf.addColorStop(0.55, o.surface || '#968F82');
+    surf.addColorStop(0.90, '#746D61');
+    surf.addColorStop(1, '#585247');
+    c.fillStyle = surf;
+    c.beginPath();
+    c.arc(x, y, floorR, 0, TAU);
+    c.fill();
+
+    /* Ambient occlusion ring at base of curved wall */
+    const ao = c.createRadialGradient(x, y, floorR * 0.76, x, y, floorR * 1.02);
+    ao.addColorStop(0, 'rgba(0,0,0,0)');
+    ao.addColorStop(1, 'rgba(32,20,6,0.42)');
+    c.fillStyle = ao;
+    c.beginPath();
+    c.arc(x, y, floorR, 0, TAU);
+    c.fill();
+
+    /* Delicate concentric lathe-spun metal lines */
+    c.strokeStyle = 'rgba(255,252,240,0.05)';
+    c.lineWidth = 1.1;
+    for (let k = 1; k <= 9; k++) {
+      c.beginPath();
+      c.arc(x, y, floorR * (k / 9.5), 0, TAU);
+      c.stroke();
+    }
+
+    /* Fine artisan surface patina */
+    for (let i = 0; i < 90; i++) {
+      const a = E.hash(seed + i * 1.37) * TAU;
+      const d = Math.sqrt(E.hash(seed + 60 + i * 2.11)) * floorR * 0.94;
+      const sz = 1.0 + E.hash(seed + 90 + i) * 1.6;
+      c.fillStyle = E.hash(seed + 130 + i) < 0.55
+        ? 'rgba(245,240,228,0.14)'
+        : 'rgba(54,44,32,0.16)';
+      c.beginPath();
+      c.arc(x + Math.cos(a) * d, y + Math.sin(a) * d, sz, 0, TAU);
+      c.fill();
+    }
+    c.restore();
+
+    /* Warm metallic brass rim specular sweeps */
+    c.save();
+    c.lineCap = 'round';
+    c.beginPath();
+    c.arc(x, y, r * 0.972, -2.62, -1.16);
+    c.lineWidth = r * 0.024;
+    c.strokeStyle = 'rgba(255,250,225,0.68)';
+    c.stroke();
+    c.beginPath();
+    c.arc(x, y, r * 0.968, 0.42, 1.35);
+    c.lineWidth = r * 0.014;
+    c.strokeStyle = 'rgba(255,244,200,0.26)';
+    c.stroke();
+    c.beginPath();
+    c.arc(x, y, r * 0.870, 0.32, 1.85);
+    c.lineWidth = r * 0.014;
+    c.strokeStyle = 'rgba(255,244,210,0.20)';
+    c.stroke();
+    c.restore();
+  };
+
+  /**
+   * bowlTop — brushed stainless steel Indian katori with metallic lip sheen,
+   * deep inner shading, and textured contents.
+   */
   E.bowlTop = function (x, y, r, o) {
     o = o || {};
     const seed = o.seed == null ? 450 : o.seed;
-    E.circle(x + 4, y + 10, r * 1.02, {
-      fill: 'rgba(40,24,10,0.24)', ink: null, seed, amp: 0.9,
-    });
-    E.circle(x, y, r, { fill: P.steel, ink: P.ink, lw: 6, seed: seed + 1, amp: 0.9 });
-    E.circle(x, y, r * 0.84, {
-      fill: o.fill || '#AEB6BA', ink: null, seed: seed + 2, amp: 0.8,
-    });
-    E.stroke(
-      E.arcPts(x, y, r * 0.84, r * 0.84, Math.PI * 0.15, Math.PI * 0.85, 12),
-      { color: P.ink, w: 4, alpha: 0.18, seed: seed + 3, smooth: true }
-    );
+    const c = E.ctx;
+    E.softShadow(x + r * 0.08, y + r * 0.14, r * 1.15, r * 1.08, 0.36);
+
+    c.save();
+    /* Outer brushed steel lip */
+    const lipG = c.createLinearGradient(x + LX * r, y + LY * r, x - LX * r, y - LY * r);
+    lipG.addColorStop(0, '#F5F8FA');
+    lipG.addColorStop(0.35, '#CDD5D9');
+    lipG.addColorStop(0.75, '#8A9398');
+    lipG.addColorStop(1, '#525A5F');
+    c.beginPath();
+    c.arc(x, y, r, 0, TAU);
+    c.fillStyle = lipG;
+    c.fill();
+    c.lineWidth = Math.max(2, r * 0.04);
+    c.strokeStyle = 'rgba(26,28,30,0.72)';
+    c.stroke();
+
+    /* Inner metallic well */
+    const ir = r * 0.86;
+    const inG = c.createLinearGradient(x + LX * ir, y + LY * ir, x - LX * ir, y - LY * ir);
+    inG.addColorStop(0, '#788187');
+    inG.addColorStop(0.5, o.fill || '#B4BDC2');
+    inG.addColorStop(1, '#E4EAEB');
+    c.beginPath();
+    c.arc(x, y, ir, 0, TAU);
+    c.fillStyle = inG;
+    c.fill();
+
+    /* Contents inside katori (liquid sheen or granular mound) */
     if (o.contents) {
-      E.circle(x, y + r * 0.03, r * 0.66, {
-        fill: o.contents, ink: null, seed: seed + 4, amp: 1.0,
-      });
+      const cr = ir * 0.88;
+      c.save();
+      c.beginPath();
+      c.arc(x, y + r * 0.02, cr, 0, TAU);
+      c.clip();
+
+      const cg = c.createRadialGradient(
+        x + LX * cr * 0.36, y + LY * cr * 0.36, cr * 0.06,
+        x, y, cr * 1.04);
+      cg.addColorStop(0, E.tint(o.contents, 0.30));
+      cg.addColorStop(0.60, o.contents);
+      cg.addColorStop(1, E.tint(o.contents, -0.32));
+      c.fillStyle = cg;
+      c.fillRect(x - cr, y - cr, cr * 2, cr * 2);
+
+      if (o.texture === 'cashews') {
+        for (let i = 0; i < 11; i++) {
+          const a = E.hash(seed + i * 2.3) * TAU;
+          const d = Math.sqrt(E.hash(seed + 45 + i * 1.9)) * cr * 0.68;
+          drawCashew(
+            x + Math.cos(a) * d,
+            y + Math.sin(a) * d,
+            Math.max(10, r * 0.34),
+            a + E.hash(seed + 77 + i) * 3,
+            0.05
+          );
+        }
+      } else if (o.texture === 'grains' || o.texture === 'rava') {
+        for (let i = 0; i < 42; i++) {
+          const a = E.hash(seed + i * 2.1) * TAU;
+          const d = Math.sqrt(E.hash(seed + 50 + i * 1.7)) * cr * 0.88;
+          c.fillStyle = E.hash(seed + 90 + i) < 0.5
+            ? E.tint(o.contents, 0.32, 0.72)
+            : E.tint(o.contents, -0.28, 0.65);
+          c.beginPath();
+          c.arc(x + Math.cos(a) * d, y + Math.sin(a) * d, Math.max(1.5, r * 0.032), 0, TAU);
+          c.fill();
+        }
+      } else {
+        /* Glossy liquid meniscus reflection */
+        c.fillStyle = 'rgba(255,253,240,0.40)';
+        c.beginPath();
+        c.ellipse(x - cr * 0.26, y - cr * 0.28, cr * 0.32, cr * 0.16, -0.55, 0, TAU);
+        c.fill();
+      }
+      c.restore();
     }
+
+    /* Rim specular arc */
+    c.strokeStyle = 'rgba(255,255,255,0.72)';
+    c.lineWidth = Math.max(1.8, r * 0.045);
+    c.lineCap = 'round';
+    c.beginPath();
+    c.arc(x, y, r * 0.93, -2.55, -1.30);
+    c.stroke();
+    c.restore();
   };
 
-  /** plateTop — a porcelain serving plate, lit, with a shallow well. */
+  /**
+   * plateTop — realistic overhead artisan matte stoneware plate with warm
+   * oatmeal-ceramic glaze, hand-thrown subtle ribbing, toasted clay rim edge,
+   * natural iron-oxide mineral flecks, and true directional 3D rim/well lighting.
+   */
   E.plateTop = function (x, y, r, o) {
     o = o || {};
     const seed = o.seed == null ? 460 : o.seed;
     const c = E.ctx;
 
-    E.softShadow(x + r * 0.05, y + r * 0.11, r * 1.20, r * 1.14, 0.44);
-
-    E.circle(x, y, r, { fill: '#1F5560', ink: P.ink, lw: 7, seed: seed + 1, amp: 0.9 });
+    /* Grounded two-layer tabletop shadow: soft ambient spread + crisp contact shadow */
+    E.softShadow(x + r * 0.07, y + r * 0.14, r * 1.18, r * 1.14, 0.44);
+    E.softShadow(x + r * 0.02, y + r * 0.05, r * 1.03, r * 1.01, 0.36);
 
     c.save();
+
+    /* Outer unglazed toasted stoneware foot/rim lip */
+    const rimEdgeG = c.createLinearGradient(x + LX * r, y + LY * r, x - LX * r, y - LY * r);
+    rimEdgeG.addColorStop(0, '#B89B7C');
+    rimEdgeG.addColorStop(0.5, '#8A6D51');
+    rimEdgeG.addColorStop(1, '#543F2C');
+    c.beginPath();
+    c.arc(x, y, r, 0, TAU);
+    c.fillStyle = rimEdgeG;
+    c.fill();
+
+    /* Clip inside the glazed ceramic body */
     c.beginPath();
     c.arc(x, y, r * 0.985, 0, TAU);
     c.clip();
 
-    /* teal glaze: lit at the upper left, deeper toward the far rim */
-    const g = c.createLinearGradient(x + LX * r, y + LY * r, x - LX * r, y - LY * r);
-    g.addColorStop(0, '#62A7AF');
-    g.addColorStop(0.45, '#2D6F7A');
-    g.addColorStop(1, '#15404A');
-    c.fillStyle = g;
+    /* Base matte oatmeal/ivory ceramic glaze with warm directional studio lighting */
+    const baseG = c.createLinearGradient(x + LX * r, y + LY * r, x - LX * r, y - LY * r);
+    baseG.addColorStop(0, o.hi || '#F6F1E6');
+    baseG.addColorStop(0.45, o.base || '#E9E1D2');
+    baseG.addColorStop(0.82, o.mid || '#D7CCBA');
+    baseG.addColorStop(1, o.dk || '#BFB29D');
+    c.fillStyle = baseG;
     c.fillRect(x - r, y - r, r * 2, r * 2);
 
-    /* potter's-wheel rings, very faint */
-    c.lineWidth = 1.2;
-    for (let k = 1; k <= 14; k++) {
+    /* Subtle raised outer rim bevel (catches key light on upper-left, soft shade lower-right) */
+    const rimBevel = c.createRadialGradient(x, y, r * 0.78, x, y, r * 0.985);
+    rimBevel.addColorStop(0, 'rgba(92,74,54,0)');
+    rimBevel.addColorStop(0.62, 'rgba(255,252,244,0.16)');
+    rimBevel.addColorStop(0.88, 'rgba(130,104,76,0.14)');
+    rimBevel.addColorStop(1, 'rgba(90,68,46,0.34)');
+    c.fillStyle = rimBevel;
+    c.beginPath();
+    c.arc(x, y, r * 0.985, 0, TAU);
+    c.fill();
+
+    /* Recessed inner well + realistic cavetto slope lighting:
+       upper-left inner slope is in gentle shadow; lower-right inner slope catches bounced light */
+    const wellR = r * 0.78;
+    const cavettoG = c.createLinearGradient(
+      x + LX * wellR, y + LY * wellR,
+      x - LX * wellR, y - LY * wellR
+    );
+    cavettoG.addColorStop(0, 'rgba(82,66,48,0.22)');
+    cavettoG.addColorStop(0.32, 'rgba(110,92,70,0.06)');
+    cavettoG.addColorStop(0.68, 'rgba(255,252,245,0.08)');
+    cavettoG.addColorStop(1, 'rgba(255,250,240,0.28)');
+    c.fillStyle = cavettoG;
+    c.beginPath();
+    c.arc(x, y, wellR, 0, TAU);
+    c.fill();
+
+    /* Soft inner well depth radial falloff */
+    const wellDepth = c.createRadialGradient(
+      x + LX * r * 0.16, y + LY * r * 0.16, r * 0.08,
+      x, y, wellR
+    );
+    wellDepth.addColorStop(0, 'rgba(255,253,248,0.22)');
+    wellDepth.addColorStop(0.76, 'rgba(120,102,80,0.04)');
+    wellDepth.addColorStop(0.95, 'rgba(72,56,40,0.18)');
+    wellDepth.addColorStop(1, 'rgba(72,56,40,0)');
+    c.fillStyle = wellDepth;
+    c.beginPath();
+    c.arc(x, y, wellR, 0, TAU);
+    c.fill();
+
+    /* Delicate hand-thrown potter's wheel concentric ribbing */
+    for (let k = 1; k <= 18; k++) {
+      const rr = r * (0.18 + k * 0.043);
       c.beginPath();
-      c.arc(x, y, r * (0.16 + k * 0.052), 0, TAU);
-      c.strokeStyle = 'rgba(255,255,255,0.035)';
+      c.arc(x, y, rr, 0, TAU);
+      c.lineWidth = 0.9;
+      c.strokeStyle = k % 2 === 0
+        ? 'rgba(110,90,68,0.035)'
+        : 'rgba(255,252,245,0.055)';
       c.stroke();
     }
 
-    /* glaze speckle: pale and dark flecks, fixed by seed so every frame matches */
-    for (let i = 0; i < 560; i++) {
-      const a = E.hash(seed + 500 + i * 1.7) * TAU;
-      const d = Math.sqrt(E.hash(seed + 900 + i * 2.3)) * r * 0.98;
-      const sz = r * (0.004 + E.hash(seed + 1300 + i) * 0.009);
+    /* Natural kiln-fired stoneware iron-oxide micro-specks (tiny, organic, varied) */
+    for (let i = 0; i < 340; i++) {
+      const a = E.hash(seed + 500 + i * 1.73) * TAU;
+      const d = Math.sqrt(E.hash(seed + 900 + i * 2.31)) * r * 0.965;
+      const sz = r * (0.0018 + Math.pow(E.hash(seed + 1300 + i), 2.2) * 0.0048);
+      const tone = E.hash(seed + 1700 + i);
       c.beginPath();
       c.arc(x + Math.cos(a) * d, y + Math.sin(a) * d, sz, 0, TAU);
-      c.fillStyle = E.hash(seed + 1700 + i) < 0.5 ? 'rgba(226,244,240,0.26)' : 'rgba(6,28,34,0.30)';
+      c.fillStyle = tone < 0.72
+        ? `rgba(112,86,60,${0.14 + E.hash(seed + 2100 + i) * 0.22})`
+        : `rgba(68,50,34,${0.18 + E.hash(seed + 2300 + i) * 0.20})`;
       c.fill();
     }
 
-    /* the well: a deeper dish inside the rim, shaded on its far wall */
-    const w = c.createRadialGradient(
-      x + LX * r * 0.20, y + LY * r * 0.20, r * 0.10,
-      x, y, r * 0.76);
-    w.addColorStop(0, 'rgba(120,190,192,0.22)');
-    w.addColorStop(0.70, 'rgba(10,40,46,0.10)');
-    w.addColorStop(1, 'rgba(4,22,26,0.50)');
-    c.fillStyle = w;
+    /* Subtle handcrafted organic glaze-wash ring just inside the toasted rim */
     c.beginPath();
-    c.arc(x, y, r * 0.76, 0, TAU);
-    c.fill();
+    c.arc(x, y, r * 0.962, 0, TAU);
+    c.lineWidth = r * 0.028;
+    c.strokeStyle = 'rgba(148,116,84,0.18)';
+    c.stroke();
 
-    /* the lip of the well catches the light on its upper edge */
+    /* Soft matte satin ceramic sheen (diffuse, never a hard plastic arc) */
+    const sheenG = c.createRadialGradient(
+      x - r * 0.42, y - r * 0.46, r * 0.04,
+      x - r * 0.32, y - r * 0.36, r * 0.62
+    );
+    sheenG.addColorStop(0, 'rgba(255,253,248,0.28)');
+    sheenG.addColorStop(0.55, 'rgba(255,253,248,0.08)');
+    sheenG.addColorStop(1, 'rgba(255,253,248,0)');
+    c.fillStyle = sheenG;
+    c.fillRect(x - r, y - r, r * 2, r * 2);
+
+    /* Delicate upper-left edge glint along the rim lip */
     c.lineCap = 'round';
     c.beginPath();
-    c.arc(x, y, r * 0.745, -2.55, -0.70);
-    c.lineWidth = r * 0.022;
-    c.strokeStyle = 'rgba(214,240,236,0.45)';
+    c.arc(x, y, r * 0.972, -2.55, -1.25);
+    c.lineWidth = r * 0.010;
+    c.strokeStyle = 'rgba(255,252,245,0.42)';
     c.stroke();
 
-    /* a glazed highlight on the rim, and a shadowed bevel on the far edge */
+    /* Subtle warm inner rim shadow on lower-right lip */
     c.beginPath();
-    c.arc(x, y, r * 0.92, -2.45, -1.50);
-    c.lineWidth = r * 0.05;
-    c.strokeStyle = 'rgba(255,255,255,0.45)';
+    c.arc(x, y, r * 0.976, 0.30, 1.75);
+    c.lineWidth = r * 0.014;
+    c.strokeStyle = 'rgba(74,54,34,0.22)';
     c.stroke();
-    c.beginPath();
-    c.arc(x, y, r * 0.955, 0.25, 1.85);
-    c.lineWidth = r * 0.05;
-    c.strokeStyle = 'rgba(2,18,22,0.40)';
-    c.stroke();
+
     c.restore();
-
-    E.circle(x, y, r * 0.70, {
-      fill: null, ink: P.ink, lw: 2, alpha: 0.14, seed: seed + 2, amp: 0.8,
-    });
   };
 
-  /** lidTop — a glass lid with a steel rim and a knob. */
+  /**
+   * chutneyBowl — small stainless katori filled with creamy South Indian
+   * coconut chutney topped with red chilli, mustard seeds and a curry leaf.
+   */
+  E.chutneyBowl = function (x, y, r, o) {
+    o = o || {};
+    const c = E.ctx;
+    E.bowlTop(x, y, r, { contents: '#F4F0E2', texture: 'grains', seed: 1850 });
+    c.save();
+    /* Creamy coconut swirl relief */
+    c.strokeStyle = 'rgba(222,214,192,0.75)';
+    c.lineWidth = r * 0.08;
+    c.lineCap = 'round';
+    c.beginPath();
+    c.arc(x, y, r * 0.36, -0.4, 2.2);
+    c.stroke();
+
+    /* Glistening golden tadka drizzle */
+    c.fillStyle = 'rgba(232,182,66,0.42)';
+    c.beginPath();
+    c.ellipse(x + r * 0.05, y - r * 0.04, r * 0.30, r * 0.22, 0.4, 0, TAU);
+    c.fill();
+
+    /* 2 tiny glossy curry leaflets */
+    E.curryLeaves(x - r * 0.06, y + r * 0.04, r * 0.28, { n: 2, size: r * 0.44, seed: 1860 });
+
+    /* Tiny mustard seeds & dried red chilli bit */
+    for (let i = 0; i < 8; i++) {
+      const a = E.hash(1870 + i * 2.1) * TAU;
+      const d = Math.sqrt(E.hash(1890 + i)) * r * 0.42;
+      E.sphere3d(x + Math.cos(a) * d, y + Math.sin(a) * d, r * 0.048, { fill: '#3B2412', gloss: true });
+    }
+    c.fillStyle = '#B83424';
+    c.beginPath();
+    c.ellipse(x + r * 0.14, y - r * 0.12, r * 0.12, r * 0.06, -0.5, 0, TAU);
+    c.fill();
+    c.restore();
+  };
+
+  /** lidTop — tempered glass lid with steel rim, arched reflection, and dark knob. */
   E.lidTop = function (x, y, r, o) {
     o = o || {};
-    const seed = o.seed == null ? 470 : o.seed;
-    E.circle(x + 4, y + 10, r * 1.01, {
-      fill: 'rgba(40,24,10,0.20)', ink: null, seed, amp: 0.8,
-    });
-    E.circle(x, y, r, { fill: '#DCE6E8', ink: P.ink, lw: 6, seed: seed + 1, amp: 0.8, alpha: 0.92 });
-    E.circle(x - r * 0.16, y - r * 0.20, r * 0.42, {
-      fill: '#FFFFFF', ink: null, alpha: 0.35, seed: seed + 2, amp: 0.8,
-    });
-    E.circle(x, y, r * 0.93, {
-      fill: null, ink: P.steelDk, lw: 5, alpha: 0.75, seed: seed + 3, amp: 0.6,
-    });
-    E.circle(x, y, r * 0.16, { fill: '#3A3A3E', ink: P.ink, lw: 3, seed: seed + 4, amp: 0.5 });
-    E.circle(x - r * 0.05, y - r * 0.05, r * 0.06, {
-      fill: '#6E6E76', ink: null, seed: seed + 5, amp: 0.3,
-    });
+    const c = E.ctx;
+    E.softShadow(x + 6, y + 12, r * 1.06, r * 1.04, 0.28);
+    c.save();
+    const gg = c.createRadialGradient(x - r * 0.25, y - r * 0.25, r * 0.05, x, y, r);
+    gg.addColorStop(0, 'rgba(240,248,250,0.82)');
+    gg.addColorStop(0.7, 'rgba(198,214,220,0.72)');
+    gg.addColorStop(1, 'rgba(145,165,174,0.85)');
+    c.fillStyle = gg;
+    c.beginPath();
+    c.arc(x, y, r, 0, TAU);
+    c.fill();
+
+    /* Steel rim */
+    c.lineWidth = r * 0.07;
+    c.strokeStyle = '#BDC6CA';
+    c.stroke();
+    c.lineWidth = 2.5;
+    c.strokeStyle = 'rgba(30,34,38,0.65)';
+    c.stroke();
+
+    /* Curved glass reflection */
+    c.fillStyle = 'rgba(255,255,255,0.36)';
+    c.beginPath();
+    c.ellipse(x - r * 0.26, y - r * 0.28, r * 0.34, r * 0.16, -0.65, 0, TAU);
+    c.fill();
+
+    /* Center handle knob */
+    E.softShadow(x + 4, y + 7, r * 0.20, r * 0.18, 0.35);
+    E.sphere3d(x, y, r * 0.16, { fill: '#2B2B30', gloss: true });
+    c.restore();
   };
 
-  /** boardTop — a wooden chopping board. */
+  /** boardTop — warm walnut chopping board with bevelled groove & handle hole. */
   E.boardTop = function (x, y, w, h, o) {
     o = o || {};
-    const seed = o.seed == null ? 480 : o.seed;
-    E.rr(x + 5, y + 10, w, h, 26, {
-      fill: 'rgba(40,24,10,0.22)', ink: null, seed, amp: 0.8,
-    });
-    E.rr(x, y, w, h, 26, { fill: '#C89A66', ink: P.ink, lw: 7, seed: seed + 1, amp: 0.9 });
-    E.rr(x + 16, y + 16, w - 32, h - 32, 18, {
-      fill: null, ink: '#8A5F33', lw: 3, alpha: 0.45, seed: seed + 2, amp: 0.7,
-    });
-    /* grain */
+    const c = E.ctx;
+    E.softShadow(x + w / 2 + 6, y + h / 2 + 12, w * 0.56, h * 0.56, 0.36);
+    c.save();
+    const bg = c.createLinearGradient(x, y, x + w, y + h);
+    bg.addColorStop(0, '#D4A570');
+    bg.addColorStop(0.55, '#BA8852');
+    bg.addColorStop(1, '#986939');
+    c.fillStyle = bg;
+    c.beginPath();
+    c.roundRect(x, y, w, h, 24);
+    c.fill();
+    c.lineWidth = 3.2;
+    c.strokeStyle = 'rgba(54,32,14,0.75)';
+    c.stroke();
+
+    c.strokeStyle = 'rgba(92,58,28,0.42)';
+    c.lineWidth = 2.5;
+    c.beginPath();
+    c.roundRect(x + 16, y + 16, w - 32, h - 32, 16);
+    c.stroke();
+
     for (let i = 0; i < 6; i++) {
-      const gy = y + 34 + i * ((h - 68) / 6);
-      E.stroke([[x + 30, gy], [x + w - 30, gy + 4]], {
-        color: '#A9764A', w: 2, seed: seed + 10 + i, alpha: 0.35, smooth: true,
-      });
+      const gy = y + 34 + i * ((h - 68) / 5);
+      c.strokeStyle = 'rgba(110,70,34,0.22)';
+      c.lineWidth = 1.6;
+      c.beginPath();
+      c.moveTo(x + 28, gy);
+      c.bezierCurveTo(x + w * 0.35, gy - 4, x + w * 0.65, gy + 5, x + w - 28, gy + 2);
+      c.stroke();
     }
-    /* hanging hole */
-    E.circle(x + w - 48, y + 42, 12, {
-      fill: '#8A5F33', ink: P.ink, lw: 3, seed: seed + 20, amp: 0.4,
-    });
+    c.fillStyle = '#754C26';
+    c.beginPath();
+    c.arc(x + w - 44, y + 42, 12, 0, TAU);
+    c.fill();
+    c.strokeStyle = 'rgba(40,22,8,0.65)';
+    c.lineWidth = 2;
+    c.stroke();
+    c.restore();
   };
 
-  /** sieveTop — a mesh sieve with a handle. */
+  /** sieveTop — stainless fine-mesh strainer with cross-hatch weave. */
   E.sieveTop = function (x, y, r, o) {
     o = o || {};
-    const seed = o.seed == null ? 490 : o.seed;
-    E.stroke([[x + r * 0.9, y], [x + r * 1.6, y]], {
-      color: P.ink, w: 22, seed: seed, amp: 0.5,
-    });
-    E.stroke([[x + r * 0.9, y], [x + r * 1.6, y]], {
-      color: P.steel, w: 13, seed: seed, amp: 0.5,
-    });
-    E.circle(x, y, r, { fill: '#D7DEE0', ink: P.ink, lw: 6, seed: seed + 1, amp: 0.8 });
-    E.circle(x, y, r * 0.86, { fill: '#C2CACE', ink: null, seed: seed + 2, amp: 0.8 });
-    for (let i = 0; i < 44; i++) {
-      const a = E.hash(seed + i * 2.3) * TAU;
-      const d = Math.sqrt(E.hash(seed + 70 + i)) * r * 0.80;
-      E.circle(x + Math.cos(a) * d, y + Math.sin(a) * d, 2.2, {
-        fill: '#8E979B', ink: null, alpha: 0.55, seed: seed + 80 + i, amp: 0.2,
-      });
+    const c = E.ctx;
+    E.softShadow(x + 5, y + 10, r * 1.06, r * 1.04, 0.28);
+    c.save();
+    c.strokeStyle = '#32363A';
+    c.lineWidth = 18;
+    c.lineCap = 'round';
+    c.beginPath();
+    c.moveTo(x + r * 0.9, y);
+    c.lineTo(x + r * 1.58, y);
+    c.stroke();
+    c.strokeStyle = P.steel;
+    c.lineWidth = 11;
+    c.stroke();
+
+    c.fillStyle = '#D5DCE0';
+    c.beginPath();
+    c.arc(x, y, r, 0, TAU);
+    c.fill();
+    c.lineWidth = 3;
+    c.strokeStyle = '#363C40';
+    c.stroke();
+
+    c.save();
+    c.beginPath();
+    c.arc(x, y, r * 0.86, 0, TAU);
+    c.clip();
+    c.fillStyle = 'rgba(180,190,196,0.55)';
+    c.fillRect(x - r, y - r, r * 2, r * 2);
+    c.strokeStyle = 'rgba(90,98,104,0.34)';
+    c.lineWidth = 1.1;
+    const step = Math.max(8, r * 0.11);
+    for (let d = -r; d <= r; d += step) {
+      c.beginPath();
+      c.moveTo(x + d, y - r);
+      c.lineTo(x + d, y + r);
+      c.stroke();
+      c.beginPath();
+      c.moveTo(x - r, y + d);
+      c.lineTo(x + r, y + d);
+      c.stroke();
     }
+    c.restore();
+    c.restore();
   };
 
   /* =============================================================== contents */
 
   /**
-   * slice — one onion ring seen from above: a crescent that is thick in the
-   * middle and thin at the tips, with a lit body, a translucent cut edge and
-   * a shadow on the pan.
+   * slice — one onion crescent seen from above.
+   * `cook` (0..1) transforms crisp white-pink raw onion into glossy, golden-edged
+   * translucent sautéed onion!
    */
   function slice(R, o) {
     o = o || {};
     const c = E.ctx;
-    const A = 0.90, n = 12;
+    const cook = E.clamp(o.cook || 0, 0, 1);
+    const A = 0.90, n = 10;
     const outer = [], inner = [];
     for (let k = 0; k <= n; k++) {
       const a = -A + (2 * A * k) / n;
@@ -608,32 +1352,34 @@
       inner.push([Math.cos(a) * (R - th), Math.sin(a) * (R - th)]);
     }
     const pts = outer.concat(inner.slice().reverse());
-    const base = o.fill || P.onion;
+    const topCol = E.mixHex('#FAF2E8', '#F2D296', cook);
+    const midCol = E.mixHex(o.fill || P.onion, '#DFB468', cook);
+    const edgeCol = E.mixHex('#DFC3BC', '#B97A32', cook);
 
-    /* the slice rests on the pan: a tight shadow, offset away from the light */
+    /* Contact shadow */
     c.save();
-    c.translate(R * 0.10, R * 0.16);
+    c.translate(R * 0.09, R * 0.14);
     E._trace(c, pts, true, true);
-    c.fillStyle = 'rgba(40,26,14,0.22)';
+    c.fillStyle = `rgba(36,22,10,${0.22 - cook * 0.05})`;
     c.fill();
     c.restore();
 
-    /* body: translucent flesh, warm at the lit edge, pink where it was cut */
+    /* Translucent layered flesh */
     const g = c.createLinearGradient(0, -R, 0, R);
-    g.addColorStop(0, '#F7EAD8');
-    g.addColorStop(0.55, base);
-    g.addColorStop(1, '#E3C9BC');
+    g.addColorStop(0, topCol);
+    g.addColorStop(0.55, midCol);
+    g.addColorStop(1, edgeCol);
     c.save();
-    c.globalAlpha = 0.95;
+    c.globalAlpha = 0.94 - cook * 0.12;
     E._trace(c, pts, true, true);
     c.fillStyle = g;
     c.fill();
-    c.lineWidth = o.lw || 1.3;
-    c.strokeStyle = o.ink || 'rgba(150,106,110,0.50)';
+    c.lineWidth = o.lw || 1.2;
+    c.strokeStyle = E.mixHex('#966A6E', '#8E561C', cook, 0.50);
     c.stroke();
     c.restore();
 
-    /* the concave cut edge: a soft, warm glint, not a white rim */
+    /* Glint along inner curved cut face */
     c.save();
     c.beginPath();
     c.moveTo(inner[0][0], inner[0][1]);
@@ -642,73 +1388,79 @@
       c.quadraticCurveTo(p[0], p[1], (p[0] + q[0]) / 2, (p[1] + q[1]) / 2);
     }
     c.lineTo(inner[inner.length - 1][0], inner[inner.length - 1][1]);
-    c.lineWidth = Math.max(1.2, R * 0.05);
+    c.lineWidth = Math.max(1.1, R * 0.055);
     c.lineCap = 'round';
-    c.strokeStyle = 'rgba(255,240,222,0.55)';
+    c.strokeStyle = `rgba(255,246,226,${0.56 + cook * 0.22})`;
     c.stroke();
     c.restore();
   }
 
   /**
-   * flake — one poha flake: a thin, irregular, slightly cupped shard of
-   * flattened rice. Matte, off-white, with a torn edge and a faint crease.
+   * flake — one curled poha flake.
+   * `turmeric` (0..1) smoothly dyes the pale soaked rice flake into warm,
+   * golden-yellow Indian poha!
    */
   function flake(x, y, s, rot, seed, o) {
     o = o || {};
     const c = E.ctx;
+    const tur = E.clamp(o.turmeric || 0, 0, 1);
     const pts = [];
-    for (let k = 0; k < 13; k++) {
-      const a = (k / 13) * TAU;
-      const j = 0.72 + E.hash(seed + 90 + k) * 0.32;
-      pts.push([Math.cos(a) * s * 0.62 * j, Math.sin(a) * s * 0.22 * j]);
+    for (let k = 0; k < 10; k++) {
+      const a = (k / 10) * TAU;
+      const j = 0.74 + E.hash(seed + 90 + k) * 0.30;
+      pts.push([Math.cos(a) * s * 0.62 * j, Math.sin(a) * s * 0.28 * j]);
     }
-    /* a few flakes are toasted a shade deeper than the rest */
     const r2 = E.hash(seed + 300);
-    const base = o.fill || (r2 < 0.14 ? '#D9BE87' : r2 < 0.40 ? '#E5D2A9' : '#EFE3C6');
+    const rawCol = r2 < 0.16 ? '#DDD0B4' : r2 < 0.45 ? '#EAE0CA' : '#F5EFE0';
+    const cookedCol = r2 < 0.18 ? '#D8A22C' : r2 < 0.52 ? '#EBC043' : '#F5D665';
+    const base = o.fill || E.mixHex(rawCol, cookedCol, tur);
 
     c.save();
     c.translate(x, y);
     c.rotate(rot);
 
-    /* contact shadow on the pan */
+    /* Soft shadow */
     c.save();
-    c.translate(s * 0.07, s * 0.12);
+    c.translate(s * 0.06, s * 0.10);
     E._trace(c, pts, true, true);
-    c.fillStyle = 'rgba(46,30,14,0.13)';
+    c.fillStyle = 'rgba(42,26,8,0.16)';
     c.fill();
     c.restore();
 
-    /* body: flat and matte, only a slight roll to it */
-    const g = c.createLinearGradient(0, -s * 0.24, 0, s * 0.24);
-    g.addColorStop(0, E.tint(base, 0.12));
+    /* Soft matte-to-glistening body */
+    const g = c.createLinearGradient(0, -s * 0.28, 0, s * 0.28);
+    g.addColorStop(0, E.tint(base, 0.20));
     g.addColorStop(0.5, base);
-    g.addColorStop(1, E.tint(base, -0.10));
-    c.save();
-    c.globalAlpha = 0.96;
+    g.addColorStop(1, E.tint(base, -0.16));
     E._trace(c, pts, true, true);
     c.fillStyle = g;
     c.fill();
-    c.lineWidth = 0.8;
-    c.strokeStyle = o.ink || E.tint(base, -0.45, 0.32);
+    c.lineWidth = 0.7;
+    c.strokeStyle = E.tint(base, -0.40, 0.28);
     c.stroke();
-    c.restore();
 
-    /* the crease every poha flake carries: shade below, a hint of light above */
-    E.stroke([[-s * 0.34, s * 0.02], [0, s * 0.06], [s * 0.34, s * 0.01]], {
-      color: o.crease || E.tint(base, -0.40, 0.34), w: Math.max(1.1, s * 0.05),
-      seed: seed + 70, alpha: 0.8, smooth: true, amp: 0.3,
-    });
-    E.stroke([[-s * 0.30, -s * 0.06], [0, -s * 0.03], [s * 0.30, -s * 0.06]], {
-      color: 'rgba(255,250,232,0.30)', w: Math.max(0.9, s * 0.04),
-      seed: seed + 80, alpha: 0.7, smooth: true, amp: 0.25,
-    });
+    /* Signature curled crease */
+    c.beginPath();
+    c.moveTo(-s * 0.34, s * 0.02);
+    c.quadraticCurveTo(0, s * 0.08, s * 0.34, s * 0.01);
+    c.strokeStyle = E.tint(base, -0.38, 0.32);
+    c.lineWidth = Math.max(1.0, s * 0.05);
+    c.lineCap = 'round';
+    c.stroke();
 
+    if (tur > 0.25) {
+      /* Subtle warm ghee sheen on cooked golden poha */
+      c.fillStyle = `rgba(255,250,224,${0.26 * tur})`;
+      c.beginPath();
+      c.ellipse(-s * 0.10, -s * 0.06, s * 0.16, s * 0.06, -0.2, 0, TAU);
+      c.fill();
+    }
     c.restore();
   }
 
   /**
-   * panFill — the pooled base: ghee, water, poha, anything that fills the pan.
-   * level 0..1 is the radius fraction. Call inside E.panClip().
+   * panFill — organic molten liquid pool (ghee, water) with gentle undulating
+   * contour, feathered depth, shimmering reflection, and optional heat ripples.
    */
   E.panFill = function (x, y, r, o) {
     o = o || {};
@@ -717,64 +1469,269 @@
     const rr = r * level;
     const c = E.ctx;
     const col = o.fill || P.ghee;
+    const t = o.t == null ? E.T : o.t;
+    const seed = o.seed == null ? 300 : o.seed;
+    const organic = o.organic !== false;
 
-    /* the pool: brighter where the light lands, deeper at the rim */
+    /* Build slightly organic pool contour so ghee/water doesn't look like a compass circle */
+    const pts = [];
+    const segs = 28;
+    for (let i = 0; i < segs; i++) {
+      const a = (i / segs) * TAU;
+      const wob = organic
+        ? 1 + Math.sin(a * 3 + seed) * 0.032 + Math.cos(a * 5 - t * 1.4 + seed) * 0.018
+        : 1;
+      pts.push([x + Math.cos(a) * rr * wob, y + Math.sin(a) * rr * wob]);
+    }
+
     const g = c.createRadialGradient(
       x + LX * rr * 0.42, y + LY * rr * 0.42, rr * 0.06,
-      x, y, rr * 1.02);
-    g.addColorStop(0, E.tint(col, 0.34));
+      x, y, rr * 1.06);
+    g.addColorStop(0, E.tint(col, 0.36));
     g.addColorStop(0.55, col);
-    g.addColorStop(1, E.tint(col, -0.26));
+    g.addColorStop(0.90, E.tint(col, -0.20));
+    g.addColorStop(1, E.tint(col, -0.34, 0.85));
 
     c.save();
     c.globalAlpha = o.alpha == null ? 1 : o.alpha;
-    c.beginPath();
-    c.arc(x, y, rr, 0, TAU);
+    E._trace(c, pts, true, true);
     c.fillStyle = g;
     c.fill();
-    c.restore();
 
     if (o.edge !== false) {
-      /* meniscus: a darker ring where the liquid climbs the pan */
-      c.save();
-      c.beginPath();
-      c.arc(x, y, rr * 0.985, 0, TAU);
-      c.lineWidth = Math.max(3, rr * 0.035);
-      c.strokeStyle = o.edgeCol || E.tint(col, -0.40, 0.55);
+      /* Soft meniscus rim */
+      c.lineWidth = Math.max(2.2, rr * 0.025);
+      c.strokeStyle = o.edgeCol || E.tint(col, -0.38, 0.42);
       c.stroke();
-      c.restore();
 
-      /* one broad, quiet reflection: the fat is not a flat disc */
+      /* Soft studio reflection */
       c.save();
+      E._trace(c, pts, true, true);
+      c.clip();
       const gl = c.createRadialGradient(
-        x + LX * rr * 0.30, y + LY * rr * 0.30, rr * 0.02,
-        x + LX * rr * 0.30, y + LY * rr * 0.30, rr * 0.52);
-      gl.addColorStop(0, 'rgba(255,255,255,0.18)');
-      gl.addColorStop(1, 'rgba(255,255,255,0)');
+        x + LX * rr * 0.34, y + LY * rr * 0.34, rr * 0.02,
+        x + LX * rr * 0.30, y + LY * rr * 0.30, rr * 0.56);
+      gl.addColorStop(0, 'rgba(255,255,248,0.28)');
+      gl.addColorStop(1, 'rgba(255,255,248,0)');
       c.fillStyle = gl;
-      c.beginPath();
-      c.arc(x, y, rr, 0, TAU);
-      c.fill();
-      c.restore();
+      c.fillRect(x - rr * 1.2, y - rr * 1.2, rr * 2.4, rr * 2.4);
 
-      /* the liquid is deeper toward the wall */
-      c.save();
-      const rs = c.createRadialGradient(x, y, rr * 0.52, x, y, rr);
-      rs.addColorStop(0, 'rgba(0,0,0,0)');
-      rs.addColorStop(0.80, E.tint(col, -0.26, 0.10));
-      rs.addColorStop(1, E.tint(col, -0.36, 0.34));
-      c.fillStyle = rs;
-      c.beginPath();
-      c.arc(x, y, rr, 0, TAU);
-      c.fill();
+      /* Animated heat-shimmer crescent */
+      if (o.shimmer !== false) {
+        c.strokeStyle = 'rgba(255,255,242,0.24)';
+        c.lineWidth = Math.max(2, rr * 0.028);
+        c.lineCap = 'round';
+        c.beginPath();
+        c.arc(x, y, rr * 0.72, -2.55 + Math.sin(t * 2.2) * 0.08, -1.45 + Math.sin(t * 2.2) * 0.08);
+        c.stroke();
+      }
       c.restore();
     }
+    c.restore();
   };
 
   /**
-   * grains — anything you pour: mustard, urad dal, salt, sugar, poha crumbs.
-   * { n, fill, size, appear, spin, seed, from, rim }
-   * appear 0..1 sweeps the pieces in order from `from` round the pan.
+   * pohaBed — lush, fluffy cooked poha base bed so the pan looks genuinely full
+   * of golden turmeric poha rather than sparse dry slivers over black metal.
+   */
+  E.pohaBed = function (x, y, r, o) {
+    o = o || {};
+    const appear = o.appear == null ? 1 : o.appear;
+    if (appear <= 0.01) return;
+    const tur = E.clamp(o.turmeric || 0, 0, 1);
+    const swirl = o.swirl || 0;
+    const seed = o.seed == null ? 810 : o.seed;
+    const c = E.ctx;
+    const rr = r * 0.88 * Math.min(1, E.easeOut(appear) * 1.05);
+
+    c.save();
+    /* Soft organic mound contour */
+    const pts = [];
+    for (let i = 0; i < 24; i++) {
+      const a = (i / 24) * TAU + swirl * 0.35;
+      const rad = rr * (0.90 + E.hash(seed + i * 2.3) * 0.14);
+      pts.push([x + Math.cos(a) * rad, y + Math.sin(a) * rad]);
+    }
+    E.softShadow(x + 6, y + 10, rr * 1.02, rr * 0.98, 0.34 * appear);
+
+    const baseHi = E.mixHex('#F7F1E2', '#F4D55E', tur);
+    const baseMid = E.mixHex('#E7DBC2', '#E2B134', tur);
+    const baseDk = E.mixHex('#C9B896', '#B37B18', tur);
+    const bg = c.createRadialGradient(x + LX * rr * 0.35, y + LY * rr * 0.35, rr * 0.08, x, y, rr * 1.04);
+    bg.addColorStop(0, baseHi);
+    bg.addColorStop(0.62, baseMid);
+    bg.addColorStop(1, baseDk);
+
+    c.globalAlpha = E.clamp(appear * 1.25, 0, 0.96);
+    E._trace(c, pts, true, true);
+    c.fillStyle = bg;
+    c.fill();
+
+    /* Fluffy billowy clumps inside the poha heap for 3D depth */
+    const clumps = scatter(x, y, rr * 0.78, 34, seed + 40, { swirl, radial: true });
+    for (const [cx2, cy2, a, ord, i] of clumps) {
+      const sc = pieceScale(appear, ord, 0.25);
+      if (sc <= 0.05) continue;
+      const cr = (24 + E.hash(seed + 100 + i) * 24) * sc;
+      const cg = c.createRadialGradient(cx2 - cr * 0.3, cy2 - cr * 0.3, cr * 0.1, cx2, cy2, cr);
+      cg.addColorStop(0, E.tint(baseHi, 0.12, 0.65));
+      cg.addColorStop(0.65, E.rgba(baseMid, 0.35));
+      cg.addColorStop(1, E.rgba(baseDk, 0));
+      c.fillStyle = cg;
+      c.beginPath();
+      c.arc(cx2, cy2, cr, 0, TAU);
+      c.fill();
+    }
+    c.restore();
+  };
+
+  /**
+   * upmaBed — billowy, moist, spoon-folded semolina upma mass with soft sculpted
+   * ridges, creamy highlights, and fine toasted rava grain texture.
+   */
+  E.upmaBed = function (x, y, r, o) {
+    o = o || {};
+    const appear = o.appear == null ? 1 : o.appear;
+    if (appear <= 0.01) return;
+    const swirl = o.swirl || 0;
+    const glossy = E.clamp(o.glossy || 0, 0, 1);
+    const seed = o.seed == null ? 1250 : o.seed;
+    const c = E.ctx;
+    const rr = r * 0.86 * E.easeOut(appear);
+
+    c.save();
+    /* Soft organic pillowy contour */
+    const pts = [];
+    for (let i = 0; i < 24; i++) {
+      const a = (i / 24) * TAU + swirl * 0.38;
+      const rad = rr * (0.91 + E.hash(seed + i * 3.1) * 0.12);
+      pts.push([x + Math.cos(a) * rad, y + Math.sin(a) * rad]);
+    }
+    E.softShadow(x + 5, y + 10, rr * 1.03, rr * 0.99, 0.30 * appear);
+
+    const bg = c.createRadialGradient(
+      x + LX * rr * 0.34, y + LY * rr * 0.34, rr * 0.08,
+      x, y, rr * 1.05);
+    bg.addColorStop(0, E.mixHex('#FAF2DC', '#FCEEC8', glossy));
+    bg.addColorStop(0.58, E.mixHex('#ECDAB6', '#EED399', glossy));
+    bg.addColorStop(1, '#C9AE7C');
+    c.globalAlpha = E.clamp(appear * 1.2, 0, 0.98);
+    E._trace(c, pts, true, true);
+    c.fillStyle = bg;
+    c.fill();
+
+    /* Sculpted spoon-folded creamy mounds (gives appetizing soft-cooked depth) */
+    c.save();
+    E._trace(c, pts, true, true);
+    c.clip();
+    const folds = scatter(x, y, rr * 0.72, 26, seed + 60, { swirl, radial: true });
+    for (const [fx, fy, a, ord, i] of folds) {
+      const sc = pieceScale(appear, ord, 0.25);
+      if (sc <= 0.05) continue;
+      const fr = (26 + E.hash(seed + 110 + i) * 30) * sc;
+      const fg = c.createRadialGradient(fx - fr * 0.32, fy - fr * 0.32, fr * 0.08, fx, fy, fr);
+      fg.addColorStop(0, `rgba(255,250,236,${0.48 + glossy * 0.18})`);
+      fg.addColorStop(0.65, 'rgba(232,210,168,0.22)');
+      fg.addColorStop(1, 'rgba(170,138,88,0)');
+      c.fillStyle = fg;
+      c.beginPath();
+      c.arc(fx, fy, fr, 0, TAU);
+      c.fill();
+    }
+
+    /* Subtle curved spoon-stirred ridges */
+    for (let k = 0; k < 5; k++) {
+      const a0 = swirl * 0.7 + k * 1.25;
+      const rad = rr * (0.26 + k * 0.11);
+      c.strokeStyle = 'rgba(176,144,92,0.22)';
+      c.lineWidth = 7;
+      c.lineCap = 'round';
+      c.beginPath();
+      c.arc(x, y, rad, a0, a0 + 1.15);
+      c.stroke();
+      c.strokeStyle = `rgba(255,251,238,${0.32 + glossy * 0.24})`;
+      c.lineWidth = 3.5;
+      c.beginPath();
+      c.arc(x - 2, y - 3, rad, a0, a0 + 1.15);
+      c.stroke();
+    }
+    c.restore();
+    c.restore();
+  };
+
+  /**
+   * gheeDrizzle — organic melted golden ghee droplets & warm soaking sheen
+   * drizzled over finished upma/poha (natural glistening patches, never a rigid ring).
+   */
+  E.gheeDrizzle = function (x, y, r, k, o) {
+    o = o || {};
+    if (k <= 0.01) return;
+    const c = E.ctx;
+    const seed = o.seed == null ? 1460 : o.seed;
+    const nPatches = 14;
+
+    c.save();
+    /* 1. Soft warm melted-ghee soak patches that gently melt into the dish */
+    for (let i = 0; i < nPatches; i++) {
+      const order = i / nPatches;
+      const pk = E.clamp((k - order * 0.72) / 0.28, 0, 1);
+      if (pk <= 0.02) continue;
+
+      const a = E.hash(seed + i * 2.13) * TAU;
+      const d = Math.sqrt(E.hash(seed + 41 + i * 1.71)) * r * 0.74;
+      const px = x + Math.cos(a) * d;
+      const py = y + Math.sin(a) * d;
+      const pr = r * (0.10 + E.hash(seed + 83 + i) * 0.11) * E.easeOut(pk);
+
+      const gg = c.createRadialGradient(px, py, pr * 0.08, px, py, pr);
+      gg.addColorStop(0, `rgba(244,198,64,${0.34 * pk})`);
+      gg.addColorStop(0.55, `rgba(235,180,48,${0.18 * pk})`);
+      gg.addColorStop(1, 'rgba(235,180,48,0)');
+      c.fillStyle = gg;
+      c.beginPath();
+      c.ellipse(px, py, pr * 1.18, pr * 0.88, E.hash(seed + 115 + i) * Math.PI, 0, TAU);
+      c.fill();
+    }
+
+    /* 2. Scattered glossy golden ghee droplets & delicate organic beads */
+    const nDrops = 26;
+    for (let i = 0; i < nDrops; i++) {
+      const order = i / nDrops;
+      const dk = E.backOut(E.clamp((k - order * 0.78) / 0.22, 0, 1));
+      if (dk <= 0.04) continue;
+
+      const a = E.hash(seed + 210 + i * 3.17) * TAU;
+      const d = Math.sqrt(E.hash(seed + 250 + i * 2.41)) * r * 0.78;
+      const dx = x + Math.cos(a) * d;
+      const dy = y + Math.sin(a) * d;
+      const rad = (2.8 + E.hash(seed + 290 + i) * 4.4) * dk;
+      const rot = E.hash(seed + 330 + i) * Math.PI;
+      const stretch = 1.0 + E.hash(seed + 370 + i) * 0.65;
+
+      /* Subtle golden bead body */
+      const dg = c.createRadialGradient(dx - rad * 0.3, dy - rad * 0.3, rad * 0.1, dx, dy, rad * stretch);
+      dg.addColorStop(0, 'rgba(255,244,186,0.88)');
+      dg.addColorStop(0.55, 'rgba(242,196,68,0.72)');
+      dg.addColorStop(1, 'rgba(206,148,26,0.38)');
+      c.fillStyle = dg;
+      c.beginPath();
+      c.ellipse(dx, dy, rad * stretch, rad * 0.86, rot, 0, TAU);
+      c.fill();
+
+      /* Tiny specular catchlight */
+      if (rad > 3.2) {
+        c.fillStyle = 'rgba(255,253,240,0.78)';
+        c.beginPath();
+        c.arc(dx - rad * 0.28, dy - rad * 0.28, rad * 0.24, 0, TAU);
+        c.fill();
+      }
+    }
+    c.restore();
+  };
+
+  /**
+   * grains — mustard seeds, urad dal, chopped green chilli, ginger bits.
+   * Supports smooth pop-in scaling (`appear`) and swirl motion (`swirl`).
    */
   E.grains = function (x, y, r, o) {
     o = o || {};
@@ -782,267 +1739,371 @@
     const size = o.size == null ? 7 : o.size;
     const seed = o.seed == null ? 600 : o.seed;
     const appear = o.appear == null ? 1 : o.appear;
-    const pts = scatter(x, y, r * (o.spread == null ? 0.84 : o.spread), n, seed, o.from);
+    if (appear <= 0.005) return;
+    const pts = scatter(x, y, r * (o.spread == null ? 0.84 : o.spread), n, seed, {
+      from: o.from, swirl: o.swirl, drift: o.drift, radial: o.radial,
+    });
 
     for (const [gx, gy, a, order, i] of pts) {
-      if (order > appear) continue;
-      const rr = size * (0.7 + E.hash(seed + 5 + i) * 0.6);
+      const sc = pieceScale(appear, order, 0.14);
+      if (sc <= 0.04) continue;
+      const rr = size * (0.72 + E.hash(seed + 5 + i) * 0.56) * sc;
       E.sphere3d(gx, gy, rr, {
         fill: o.fill,
         ry: rr * (o.ry == null ? 0.88 : o.ry),
-        rot: E.hash(seed + 7 + i) * Math.PI,
+        rot: E.hash(seed + 7 + i) * Math.PI + (o.swirl || 0),
         gloss: o.gloss !== false,
-        shadow: false,
+        shadow: !!o.shadow,
         alpha: o.alpha,
       });
     }
   };
 
-  /**
-   * chunks — chopped onion: curved slices, so a pile reads as onion, not confetti.
-   */
+  /** chunks — chopped onion crescents with cooking/browning & swirl support. */
   E.chunks = function (x, y, r, o) {
     o = o || {};
     const n = o.n || 26;
     const size = o.size == null ? 26 : o.size;
     const seed = o.seed == null ? 700 : o.seed;
     const appear = o.appear == null ? 1 : o.appear;
-    const pts = scatter(x, y, r * (o.spread == null ? 0.78 : o.spread), n, seed, o.from);
+    if (appear <= 0.005) return;
+    const pts = scatter(x, y, r * (o.spread == null ? 0.78 : o.spread), n, seed, {
+      from: o.from, swirl: o.swirl, drift: o.drift, radial: o.radial,
+    });
 
     for (const [gx, gy, a, order, i] of pts) {
-      if (order > appear) continue;
-      const rot = E.hash(seed + 11 + i) * TAU + (o.spin || 0);
-      const s = size * (0.7 + E.hash(seed + 21 + i) * 0.55);
+      const sc = pieceScale(appear, order, 0.18);
+      if (sc <= 0.04) continue;
+      const rot = E.hash(seed + 11 + i) * TAU + (o.spin || 0) + (o.swirl || 0) * 1.1;
+      const s = size * (0.70 + E.hash(seed + 21 + i) * 0.55) * sc;
       const c = E.ctx;
       c.save();
       c.translate(gx, gy);
       c.rotate(rot);
       slice(s * 0.5, {
-        fill: o.fill, ink: o.ink || 'rgba(120,84,110,0.35)', lw: o.inkW || 1.6,
-        seed: seed + 40 + i, smooth: true, amp: 0.5,
+        fill: o.fill, ink: o.ink, lw: o.inkW || 1.4, cook: o.cook || 0,
       });
       c.restore();
     }
   };
 
-  /** flakes — poha: ragged, flattened rice flakes, pale with a crease. */
+  /** flakes — poha flakes with turmeric color transformation & swirl motion. */
   E.flakes = function (x, y, r, o) {
     o = o || {};
     const n = o.n || 80;
     const size = o.size == null ? 22 : o.size;
     const seed = o.seed == null ? 800 : o.seed;
     const appear = o.appear == null ? 1 : o.appear;
-    const pts = scatter(x, y, r * (o.spread == null ? 0.82 : o.spread), n, seed, o.from);
+    if (appear <= 0.005) return;
+    const pts = scatter(x, y, r * (o.spread == null ? 0.82 : o.spread), n, seed, {
+      from: o.from, swirl: o.swirl, drift: o.drift, radial: o.radial,
+    });
 
     for (const [gx, gy, a, order, i] of pts) {
-      if (order > appear) continue;
-      const rot = E.hash(seed + 13 + i) * TAU + (o.spin || 0);
-      const s = size * (0.75 + E.hash(seed + 27 + i) * 0.5);
+      const sc = pieceScale(appear, order, 0.16);
+      if (sc <= 0.04) continue;
+      const rot = E.hash(seed + 13 + i) * TAU + (o.spin || 0) + (o.swirl || 0) * 1.2;
+      const s = size * (0.74 + E.hash(seed + 27 + i) * 0.52) * sc;
       flake(gx, gy, s, rot, seed + i * 37, o);
     }
   };
 
-  /**
-   * rava — coarse semolina. Irregular, warm ivory granules, a few toasted.
-   * Uncooked it is a heap; on the pan it is the body of an upma.
-   */
+  /** rava — delicate coarse semolina granules (soft painterly dots, not harsh confetti). */
   E.rava = function (x, y, r, o) {
     o = o || {};
-    const n = o.n || 400;
-    const size = o.size == null ? 4.2 : o.size;
+    const n = o.n || 380;
+    const size = o.size == null ? 3.8 : o.size;
     const seed = o.seed == null ? 1200 : o.seed;
     const appear = o.appear == null ? 1 : o.appear;
-    const pts = scatter(x, y, r * (o.spread == null ? 0.84 : o.spread), n, seed, o.from);
+    if (appear <= 0.005) return;
+    const pts = scatter(x, y, r * (o.spread == null ? 0.84 : o.spread), n, seed, {
+      from: o.from, swirl: o.swirl, drift: o.drift, radial: o.radial,
+    });
     const c = E.ctx;
 
+    c.save();
     for (const [gx, gy, a, order, i] of pts) {
-      if (order > appear) continue;
-      const rot = E.hash(seed + 11 + i) * TAU;
-      const s = size * (0.70 + E.hash(seed + 23 + i) * 0.60);
+      const sc = pieceScale(appear, order, 0.16);
+      if (sc <= 0.05) continue;
+      const s = size * (0.65 + E.hash(seed + 23 + i) * 0.65) * sc;
       const tone = E.hash(seed + 37 + i);
-      c.save();
-      c.translate(gx, gy);
-      c.rotate(rot);
-      E.poly([
-        [-s, -s * 0.55], [s * 0.75, -s * 0.80], [s, s * 0.45], [-s * 0.60, s * 0.80],
-      ], {
-        fill: tone < 0.20 ? '#DBBE88' : tone < 0.58 ? '#EFE0C2' : '#F8EFDB',
-        ink: 'rgba(140,112,74,0.28)', lw: 0.6,
-        seed: seed + 41 + i, smooth: false, amp: 0.25,
-      });
-      c.restore();
+      c.fillStyle = tone < 0.22
+        ? 'rgba(206,174,116,0.72)'
+        : tone < 0.58
+          ? 'rgba(238,220,184,0.82)'
+          : 'rgba(255,248,232,0.88)';
+      c.beginPath();
+      c.ellipse(gx, gy, s, s * 0.72, E.hash(seed + 11 + i) * Math.PI, 0, TAU);
+      c.fill();
     }
+    c.restore();
   };
 
   /**
-   * cashews — halved cashews in the pan, pale and glossy, some turned golden
-   * by the ghee. { n, size, appear, seed, spread, from }
+   * drawCashew — soft-shaded plump kidney-shaped cashew nut (zero harsh black
+   * outline!). `toast` (0..1) roasts it from pale ivory to golden ghee-toasted amber!
    */
+  function drawCashew(x, y, s, rot, toast) {
+    const c = E.ctx;
+    const k = E.clamp(toast || 0, 0, 1);
+    const R = s * 0.52;
+    const pts = [
+      [-R * 0.78, R * 0.26],
+      [-R * 0.70, -R * 0.34],
+      [-R * 0.12, -R * 0.64],
+      [R * 0.58, -R * 0.42],
+      [R * 0.84, R * 0.08],
+      [R * 0.54, R * 0.46],
+      [R * 0.14, R * 0.20],
+      [-R * 0.24, R * 0.18],
+      [-R * 0.46, R * 0.52],
+    ];
+
+    c.save();
+    c.translate(x, y);
+    c.rotate(rot);
+
+    /* Contact shadow */
+    c.save();
+    c.translate(s * 0.06, s * 0.12);
+    E._trace(c, pts, true, true);
+    c.fillStyle = 'rgba(38,22,8,0.28)';
+    c.fill();
+    c.restore();
+
+    /* Plump shaded nut body */
+    const g = c.createLinearGradient(-R * 0.6, -R * 0.6, R * 0.6, R * 0.6);
+    g.addColorStop(0, E.mixHex('#FFF8E6', '#F4D48E', k));
+    g.addColorStop(0.50, E.mixHex('#F2DFB8', '#DC9E42', k));
+    g.addColorStop(1, E.mixHex('#C8A26B', '#9D5D18', k));
+
+    E._trace(c, pts, true, true);
+    c.fillStyle = g;
+    c.fill();
+    c.lineWidth = Math.max(1.0, s * 0.036);
+    c.strokeStyle = E.mixHex('#9B7542', '#6C3B0C', k, 0.58);
+    c.stroke();
+
+    /* Roasted golden blush along the belly when toasted */
+    if (k > 0.12) {
+      c.save();
+      E._trace(c, pts, true, true);
+      c.clip();
+      const bg = c.createRadialGradient(R * 0.15, -R * 0.10, R * 0.05, R * 0.10, -R * 0.05, R * 0.65);
+      bg.addColorStop(0, `rgba(176,92,16,${0.46 * k})`);
+      bg.addColorStop(1, 'rgba(176,92,16,0)');
+      c.fillStyle = bg;
+      c.fillRect(-R, -R, R * 2, R * 2);
+      c.restore();
+    }
+
+    /* Glossy ghee catchlight */
+    c.strokeStyle = `rgba(255,252,238,${0.62 + k * 0.18})`;
+    c.lineWidth = Math.max(1.5, s * 0.09);
+    c.lineCap = 'round';
+    c.beginPath();
+    c.moveTo(-R * 0.45, -R * 0.24);
+    c.quadraticCurveTo(0, -R * 0.46, R * 0.44, -R * 0.20);
+    c.stroke();
+
+    c.restore();
+  }
+
+  /** cashews — halved cashews in the pan with live ghee-toasting (`toast: 0..1`). */
   E.cashews = function (x, y, r, o) {
     o = o || {};
     const n = o.n || 10;
-    const size = o.size == null ? 30 : o.size;
+    const size = o.size == null ? 32 : o.size;
     const seed = o.seed == null ? 1400 : o.seed;
     const appear = o.appear == null ? 1 : o.appear;
-    const pts = scatter(x, y, r * (o.spread == null ? 0.80 : o.spread), n, seed, o.from);
-    const c = E.ctx;
+    if (appear <= 0.005) return;
+    const baseToast = o.toast == null ? 0.35 : o.toast;
+    const pts = scatter(x, y, r * (o.spread == null ? 0.80 : o.spread), n, seed, {
+      from: o.from, swirl: o.swirl, drift: o.drift, radial: o.radial,
+    });
 
     for (const [gx, gy, a, order, i] of pts) {
-      if (order > appear) continue;
-      const rot = E.hash(seed + 7 + i) * TAU;
-      const s = size * (0.80 + E.hash(seed + 19 + i) * 0.35);
-      const toasted = E.hash(seed + 29 + i);
-      const body = toasted < 0.30 ? '#D9A24F' : toasted < 0.62 ? '#EAC68C' : '#F6E3BE';
-      c.save();
-      c.translate(gx, gy);
-      c.rotate(rot);
-      const R = s * 0.5;
-      const path = [
-        [-R * 0.78, R * 0.34], [-R * 0.44, -R * 0.34], [R * 0.06, -R * 0.44], [R * 0.72, R * 0.14],
-      ];
-      E.stroke(path, { color: P.ink, w: s * 0.42, seed: seed + i, smooth: true, amp: 0.4 });
-      E.stroke(path, { color: body, w: s * 0.32, seed: seed + i, smooth: true, amp: 0.4 });
-      E.stroke(path.map((p) => [p[0] - s * 0.03, p[1] - s * 0.06]), {
-        color: 'rgba(255,250,232,0.65)', w: s * 0.13, seed: seed + 3 + i, smooth: true, amp: 0.3,
-      });
-      c.restore();
+      const sc = pieceScale(appear, order, 0.18);
+      if (sc <= 0.05) continue;
+      const rot = E.hash(seed + 7 + i) * TAU + (o.swirl || 0) * 1.15;
+      const s = size * (0.82 + E.hash(seed + 19 + i) * 0.34) * sc;
+      const perToast = E.clamp(baseToast + (E.hash(seed + 29 + i) - 0.5) * 0.32, 0, 1);
+      drawCashew(gx, gy, s, rot, perToast);
     }
   };
 
-  /** flecks — coriander: bunches of small, bright, three-lobed leaves. */
+  /** peanuts — roasted Indian peanuts for poha! Warm golden-russet split lobes. */
+  E.peanuts = function (x, y, r, o) {
+    o = o || {};
+    const n = o.n || 18;
+    const size = o.size == null ? 24 : o.size;
+    const seed = o.seed == null ? 1480 : o.seed;
+    const appear = o.appear == null ? 1 : o.appear;
+    if (appear <= 0.005) return;
+    const toast = o.toast == null ? 0.5 : o.toast;
+    const pts = scatter(x, y, r * (o.spread == null ? 0.78 : o.spread), n, seed, {
+      from: o.from, swirl: o.swirl, drift: o.drift, radial: o.radial,
+    });
+    for (const [gx, gy, a, order, i] of pts) {
+      const sc = pieceScale(appear, order, 0.16);
+      if (sc <= 0.05) continue;
+      const rot = E.hash(seed + 7 + i) * TAU + (o.swirl || 0);
+      const s = size * (0.8 + E.hash(seed + 19 + i) * 0.34) * sc;
+      const skin = E.hash(seed + 31 + i) < 0.45
+        ? E.mixHex('#B65C3A', '#8D3D20', toast)
+        : E.mixHex('#DFB26D', '#C58B3C', toast);
+      E.sphere3d(gx, gy, s * 0.46, {
+        ry: s * 0.31, rot, fill: skin, gloss: true, shadow: true,
+      });
+    }
+  };
+
+  /** flecks — fresh chopped coriander leaves with swirl & crisp leaf venation. */
   E.flecks = function (x, y, r, o) {
     o = o || {};
     const n = o.n || 16;
-    const size = o.size == null ? 12 : o.size;
+    const size = o.size == null ? 14 : o.size;
     const seed = o.seed == null ? 900 : o.seed;
     const appear = o.appear == null ? 1 : o.appear;
-    const pts = scatter(x, y, r * (o.spread == null ? 0.72 : o.spread), n, seed, o.from);
+    if (appear <= 0.005) return;
+    const pts = scatter(x, y, r * (o.spread == null ? 0.72 : o.spread), n, seed, {
+      from: o.from, swirl: o.swirl, drift: o.drift, radial: o.radial,
+    });
     const c = E.ctx;
 
     for (const [gx, gy, a, order, i] of pts) {
-      if (order > appear) continue;
-      const rot = E.hash(seed + 17 + i) * TAU;
-      const s = size * (0.65 + E.hash(seed + 29 + i) * 0.7);
+      const sc = pieceScale(appear, order, 0.16);
+      if (sc <= 0.05) continue;
+      const rot = E.hash(seed + 17 + i) * TAU + (o.swirl || 0);
+      const s = size * (0.68 + E.hash(seed + 29 + i) * 0.65) * sc;
       c.save();
       c.translate(gx, gy);
       c.rotate(rot);
 
       for (let k = 0; k < 3; k++) {
         const la = (k / 3) * TAU + E.hash(seed + i * 7 + k) * 0.6;
-        const lx = Math.cos(la) * s * 0.26;
-        const ly = Math.sin(la) * s * 0.26;
-        const lr = s * (0.30 + E.hash(seed + 60 + k) * 0.10);
+        const lx = Math.cos(la) * s * 0.25;
+        const ly = Math.sin(la) * s * 0.25;
+        const lr = s * (0.30 + E.hash(seed + 60 + k) * 0.11);
 
-        /* a serrated coriander leaflet */
-        const pts = [];
+        const lpts = [];
         for (let q = 0; q < 10; q++) {
           const aq = (q / 10) * TAU;
-          const jag = q % 2 ? 0.70 : 1.0;
-          pts.push([lx + Math.cos(aq) * lr * jag, ly + Math.sin(aq) * lr * jag * 0.82]);
+          const jag = q % 2 ? 0.66 : 1.0;
+          lpts.push([lx + Math.cos(aq) * lr * jag, ly + Math.sin(aq) * lr * jag * 0.84]);
         }
 
         c.save();
         c.translate(lr * 0.12, lr * 0.18);
-        E._trace(c, pts, true, true);
-        c.fillStyle = 'rgba(24,34,10,0.28)';
+        E._trace(c, lpts, true, true);
+        c.fillStyle = 'rgba(20,30,8,0.26)';
         c.fill();
         c.restore();
 
         const g = c.createLinearGradient(lx - lr, ly - lr, lx + lr, ly + lr);
-        g.addColorStop(0, '#86C356');
-        g.addColorStop(0.5, o.fill || '#55923A');
-        g.addColorStop(1, '#2C5520');
-        E._trace(c, pts, true, true);
+        g.addColorStop(0, '#92CF5E');
+        g.addColorStop(0.5, o.fill || '#559638');
+        g.addColorStop(1, '#2B561E');
+        E._trace(c, lpts, true, true);
         c.fillStyle = g;
         c.fill();
-        c.lineWidth = 1;
-        c.strokeStyle = 'rgba(18,40,10,0.35)';
+        c.lineWidth = 0.85;
+        c.strokeStyle = 'rgba(18,40,10,0.34)';
         c.stroke();
 
-        E.stroke([[lx - lr * 0.55, ly], [lx + lr * 0.55, ly]], {
-          color: 'rgba(226,244,198,0.50)', w: 1.2, seed: seed + i + k, alpha: 0.85,
-        });
+        c.beginPath();
+        c.moveTo(lx - lr * 0.52, ly);
+        c.lineTo(lx + lr * 0.52, ly);
+        c.strokeStyle = 'rgba(226,246,198,0.46)';
+        c.lineWidth = 1.0;
+        c.stroke();
       }
       c.restore();
     }
   };
 
-  /** curryLeaves — curry leaf: small glossy oval leaflets, dark green, pale midrib. */
+  /** curryLeaves — glossy curved curry leaflets with optional sizzling oil sheen. */
   E.curryLeaves = function (x, y, r, o) {
     o = o || {};
     const n = o.n || 14;
     const size = o.size == null ? 30 : o.size;
     const seed = o.seed == null ? 1000 : o.seed;
     const appear = o.appear == null ? 1 : o.appear;
-    const pts = scatter(x, y, r * (o.spread == null ? 0.72 : o.spread), n, seed, o.from);
+    if (appear <= 0.005) return;
+    const crisp = E.clamp(o.crisp || 0, 0, 1);
+    const pts = scatter(x, y, r * (o.spread == null ? 0.72 : o.spread), n, seed, {
+      from: o.from, swirl: o.swirl, drift: o.drift, radial: o.radial,
+    });
     const c = E.ctx;
 
     for (const [gx, gy, a, order, i] of pts) {
-      if (order > appear) continue;
-      const rot = E.hash(seed + 17 + i) * TAU;
-      const s = size * (0.75 + E.hash(seed + 29 + i) * 0.4);
+      const sc = pieceScale(appear, order, 0.16);
+      if (sc <= 0.05) continue;
+      const rot = E.hash(seed + 17 + i) * TAU + (o.swirl || 0) * 1.1;
+      const s = size * (0.76 + E.hash(seed + 29 + i) * 0.42) * sc;
       c.save();
       c.translate(gx, gy);
       c.rotate(rot);
 
-      /* a single glossy leaflet: narrow, pointed at both ends, curved slightly */
       const leaf = [
         [-s * 0.52, 0], [-s * 0.30, -s * 0.17], [-s * 0.02, -s * 0.23],
         [s * 0.26, -s * 0.15], [s * 0.52, 0], [s * 0.26, s * 0.15],
         [-s * 0.02, s * 0.23], [-s * 0.30, s * 0.17],
-      ].map(([lx, ly]) => [lx, ly + (lx * lx) / (s * 2.6)]);
+      ].map(([lx, ly]) => [lx, ly + (lx * lx) / (s * (2.6 - crisp * 0.4))]);
 
       c.save();
       c.translate(s * 0.05, s * 0.10);
       E._trace(c, leaf, true, true);
-      c.fillStyle = 'rgba(26,34,10,0.26)';
+      c.fillStyle = 'rgba(20,28,8,0.28)';
       c.fill();
       c.restore();
 
       const g = c.createLinearGradient(0, -s * 0.26, 0, s * 0.26);
-      g.addColorStop(0, '#79B24C');
-      g.addColorStop(0.46, o.fill || '#41762A');
-      g.addColorStop(1, '#1E3F17');
+      g.addColorStop(0, E.mixHex('#7EB84E', '#5E9236', crisp));
+      g.addColorStop(0.46, E.mixHex(o.fill || '#3E7528', '#29541A', crisp));
+      g.addColorStop(1, '#183412');
       E._trace(c, leaf, true, true);
       c.fillStyle = g;
       c.fill();
-      c.lineWidth = 1;
-      c.strokeStyle = 'rgba(14,30,8,0.40)';
+      c.lineWidth = 0.9;
+      c.strokeStyle = 'rgba(14,30,8,0.42)';
       c.stroke();
 
-      /* the midrib, dim, and one small specular near the shoulder */
-      E.stroke([[-s * 0.40, s * 0.01], [0, s * 0.03], [s * 0.38, s * 0.01]], {
-        color: 'rgba(198,226,158,0.40)', w: 1.1, seed: seed + 70 + i, alpha: 0.8,
-        smooth: true, amp: 0.25,
-      });
-      c.save();
-      c.globalAlpha = 0.45;
-      c.fillStyle = '#E8F7CE';
+      /* Pale midrib + hot-oil glossy specular */
       c.beginPath();
-      c.ellipse(-s * 0.16, -s * 0.10, s * 0.13, s * 0.05, -0.25, 0, TAU);
+      c.moveTo(-s * 0.40, s * 0.01);
+      c.quadraticCurveTo(0, s * 0.03, s * 0.38, s * 0.01);
+      c.strokeStyle = 'rgba(202,232,164,0.46)';
+      c.lineWidth = 1.1;
+      c.stroke();
+
+      c.fillStyle = `rgba(236,250,210,${0.44 + crisp * 0.24})`;
+      c.beginPath();
+      c.ellipse(-s * 0.15, -s * 0.09, s * 0.14, s * 0.05, -0.25, 0, TAU);
       c.fill();
-      c.restore();
       c.restore();
     }
   };
 
-  /** powder — turmeric, chilli, flour: a dense dust of tiny grains, no outline. */
+  /** powder — velvety fine spice dust (turmeric, chilli, garam masala). */
   E.powder = function (x, y, r, o) {
     o = o || {};
-    const n = o.n || 220;
-    const size = o.size == null ? 3 : o.size;
+    const n = o.n || 180;
+    const size = o.size == null ? 2.6 : o.size;
     const seed = o.seed == null ? 1100 : o.seed;
     const appear = o.appear == null ? 1 : o.appear;
-    const pts = scatter(x, y, r * (o.spread == null ? 0.84 : o.spread), n, seed, o.from);
+    if (appear <= 0.005) return;
+    const pts = scatter(x, y, r * (o.spread == null ? 0.84 : o.spread), n, seed, {
+      from: o.from, swirl: o.swirl, radial: o.radial,
+    });
 
     const col = o.fill || P.turmeric;
     const c = E.ctx;
 
-    /* a soft halo, so a powder reads as a heap and not as loose dots */
     if (o.halo !== false && appear > 0.02) {
-      const g = c.createRadialGradient(x, y, r * 0.06, x, y, r * 1.0);
-      g.addColorStop(0, E.rgba(col, 0.34 * appear));
-      g.addColorStop(0.65, E.rgba(col, 0.16 * appear));
+      const g = c.createRadialGradient(x, y, r * 0.04, x, y, r * 1.02);
+      g.addColorStop(0, E.rgba(col, 0.38 * appear));
+      g.addColorStop(0.62, E.rgba(col, 0.18 * appear));
       g.addColorStop(1, E.rgba(col, 0));
       c.save();
       c.fillStyle = g;
@@ -1052,20 +2113,22 @@
       c.restore();
     }
 
+    c.save();
     for (const [gx, gy, a, order, i] of pts) {
-      if (order > appear) continue;
-      const rr = size * (0.6 + E.hash(seed + 7 + i) * 0.9);
-      E.sphere3d(gx, gy, rr, {
-        fill: col, alpha: o.alpha == null ? 0.9 : o.alpha,
-        gloss: false, shadow: false,
-      });
+      const sc = pieceScale(appear, order, 0.18);
+      if (sc <= 0.05) continue;
+      const rr = size * (0.55 + E.hash(seed + 7 + i) * 0.9) * sc;
+      c.fillStyle = E.hash(seed + 19 + i) < 0.4
+        ? E.tint(col, 0.24, o.alpha == null ? 0.88 : o.alpha)
+        : E.tint(col, -0.10, o.alpha == null ? 0.85 : o.alpha);
+      c.beginPath();
+      c.arc(gx, gy, rr, 0, TAU);
+      c.fill();
     }
+    c.restore();
   };
 
-  /**
-   * lemonWedge — a lemon half cut into wedges: a thick, waxed rind, a pale
-   * pith, and glistening segments divided by thin membranes.
-   */
+  /** lemonWedge — juicy segmented citrus wedge with waxed rind & glistened pulp. */
   E.lemonWedge = function (x, y, s, rot) {
     const c = E.ctx;
     const half = (r) => {
@@ -1077,104 +2140,158 @@
       return p;
     };
 
-    E.softShadow(x + s * 0.10, y + s * 0.22, s * 1.05, s * 0.80, 0.34);
+    E.softShadow(x + s * 0.10, y + s * 0.20, s * 1.05, s * 0.78, 0.36);
 
     c.save();
     c.translate(x, y);
     c.rotate(rot || 0);
 
-    /* rind: the outer skin, lit along its curve */
     const rindG = c.createLinearGradient(-s * 0.6, -s * 0.9, s * 0.6, s * 0.1);
-    rindG.addColorStop(0, '#F7DE6A');
-    rindG.addColorStop(0.5, '#E5BE2C');
-    rindG.addColorStop(1, '#C99919');
+    rindG.addColorStop(0, '#FAE26E');
+    rindG.addColorStop(0.5, '#E6BF2B');
+    rindG.addColorStop(1, '#C59516');
     E._trace(c, half(s).concat([[0, 0]]), true, true);
     c.fillStyle = rindG;
     c.fill();
-    c.lineWidth = 2.2;
-    c.strokeStyle = 'rgba(120,86,10,0.75)';
+    c.lineWidth = 1.8;
+    c.strokeStyle = 'rgba(115,82,10,0.62)';
     c.stroke();
 
-    /* pith */
     E._trace(c, half(s * 0.87).concat([[0, 0]]), true, true);
-    c.fillStyle = '#FFF8D8';
+    c.fillStyle = '#FFF9DC';
     c.fill();
 
-    /* flesh */
     const pulpG = c.createRadialGradient(0, -s * 0.10, s * 0.05, 0, 0, s * 0.80);
-    pulpG.addColorStop(0, '#FDF3A8');
-    pulpG.addColorStop(0.7, '#F7E173');
-    pulpG.addColorStop(1, '#E8CB4C');
+    pulpG.addColorStop(0, '#FEF5AE');
+    pulpG.addColorStop(0.68, '#F6DF6C');
+    pulpG.addColorStop(1, '#E5C642');
     E._trace(c, half(s * 0.80).concat([[0, 0]]), true, true);
     c.fillStyle = pulpG;
     c.fill();
 
-    /* membranes between the segments */
     for (let k = 1; k <= 3; k++) {
       const a = -Math.PI / 2 + (Math.PI * k) / 4;
-      E.stroke([[0, 0], [Math.cos(a) * s * 0.78, Math.sin(a) * s * 0.78]], {
-        color: '#FFFBDF', w: 3.2, seed: 1202 + k, alpha: 0.95,
-      });
-    }
-
-    /* vesicles: fine dots of pulp that catch the light */
-    for (let k = 0; k < 26; k++) {
-      const a = -Math.PI / 2 + E.hash(1210 + k) * Math.PI;
-      const d = s * (0.20 + Math.sqrt(E.hash(1240 + k)) * 0.56);
-      c.save();
-      c.globalAlpha = 0.30 + E.hash(1270 + k) * 0.25;
-      c.fillStyle = '#FFFCE8';
       c.beginPath();
-      c.ellipse(Math.cos(a) * d, Math.sin(a) * d, s * 0.035, s * 0.028, 0, 0, TAU);
-      c.fill();
-      c.restore();
+      c.moveTo(0, 0);
+      c.lineTo(Math.cos(a) * s * 0.78, Math.sin(a) * s * 0.78);
+      c.strokeStyle = 'rgba(255,252,226,0.92)';
+      c.lineWidth = 2.6;
+      c.stroke();
     }
 
-    /* a specular band along the upper rind */
-    E.stroke([
-      [Math.cos(-1.35) * s * 0.93, Math.sin(-1.35) * s * 0.93],
-      [Math.cos(-1.05) * s * 0.95, Math.sin(-1.05) * s * 0.95],
-      [Math.cos(-0.72) * s * 0.95, Math.sin(-0.72) * s * 0.95],
-    ], {
-      color: 'rgba(255,255,255,0.55)', w: s * 0.06, seed: 1280, smooth: true, amp: 0.4,
-    });
+    for (let k = 0; k < 22; k++) {
+      const a = -Math.PI / 2 + E.hash(1210 + k) * Math.PI;
+      const d = s * (0.20 + Math.sqrt(E.hash(1240 + k)) * 0.54);
+      c.fillStyle = `rgba(255,253,234,${0.32 + E.hash(1270 + k) * 0.25})`;
+      c.beginPath();
+      c.ellipse(Math.cos(a) * d, Math.sin(a) * d, s * 0.036, s * 0.025, a, 0, TAU);
+      c.fill();
+    }
 
+    c.strokeStyle = 'rgba(255,255,255,0.58)';
+    c.lineWidth = s * 0.06;
+    c.lineCap = 'round';
+    c.beginPath();
+    c.arc(0, 0, s * 0.94, -1.35, -0.72);
+    c.stroke();
     c.restore();
   };
 
-  /** bubbles — a simmer. Rings that swell and pop, deterministic in t. */
+  /**
+   * bubbles — realistic simmering & rolling boil bubbles!
+   * Glossy translucent domes with crescent specular highlights, popping ripple
+   * rings, and delicate perimeter foam pearls.
+   */
   E.bubbles = function (x, y, r, t, o) {
     o = o || {};
-    const n = o.n || 9;
-    const speed = o.speed || 1.15;
+    const c = E.ctx;
+    const n = o.n || 18;
+    const speed = o.speed || 1.35;
     const size = o.size || 16;
     const seed = o.seed == null ? 950 : o.seed;
-    for (let i = 0; i < n; i++) {
-      const ph = E.frac(t * speed + i / n);
-      const a = E.hash(seed + i * 3.1) * TAU;
-      const d = Math.sqrt(E.hash(seed + 20 + i * 1.7)) * r * 0.74;
-      const rr = size * (0.25 + ph * 0.9);
-      E.circle(x + Math.cos(a) * d, y + Math.sin(a) * d, rr, {
-        fill: null, ink: o.fill || 'rgba(255,255,255,0.55)', lw: 3,
-        alpha: (1 - ph) * 0.8, seed: seed + 50 + i, amp: 0.5,
-      });
+    const intensity = o.intensity == null ? 1 : o.intensity;
+    if (intensity <= 0.02) return;
+
+    c.save();
+    /* Soft simmering foam collar around outer water rim */
+    if (o.foam !== false) {
+      for (let i = 0; i < 24; i++) {
+        const a = (i / 24) * TAU + Math.sin(t * 1.3 + i) * 0.06;
+        const rad = r * (0.88 + E.hash(seed + 200 + i) * 0.09);
+        const br = (5 + E.hash(seed + 240 + i) * 9) * (0.85 + 0.15 * Math.sin(t * 4 + i));
+        c.fillStyle = `rgba(255,255,255,${0.22 * intensity})`;
+        c.beginPath();
+        c.arc(x + Math.cos(a) * rad, y + Math.sin(a) * rad, br, 0, TAU);
+        c.fill();
+      }
     }
+
+    /* Rolling bubbles swelling and popping */
+    for (let i = 0; i < n; i++) {
+      const ph = E.frac(t * (speed * (0.75 + E.hash(seed + 10 + i) * 0.5)) + i / n);
+      const a = E.hash(seed + i * 3.1 + Math.floor(t * speed * 0.35 + i)) * TAU;
+      const d = Math.sqrt(E.hash(seed + 20 + i * 1.7)) * r * 0.80;
+      const bx = x + Math.cos(a) * d;
+      const by = y + Math.sin(a) * d;
+      const maxR = size * (0.55 + E.hash(seed + 40 + i) * 0.85);
+
+      if (ph < 0.78) {
+        /* Swelling glossy bubble dome */
+        const k = ph / 0.78;
+        const rr = maxR * (0.25 + E.easeOut(k) * 0.75);
+        const bg = c.createRadialGradient(bx - rr * 0.3, by - rr * 0.3, rr * 0.05, bx, by, rr);
+        bg.addColorStop(0, `rgba(255,255,255,${0.50 * intensity})`);
+        bg.addColorStop(0.6, `rgba(235,248,252,${0.16 * intensity})`);
+        bg.addColorStop(1, `rgba(170,204,218,${0.40 * intensity})`);
+        c.fillStyle = bg;
+        c.beginPath();
+        c.arc(bx, by, rr, 0, TAU);
+        c.fill();
+
+        c.strokeStyle = `rgba(255,255,255,${0.62 * intensity * (1 - k * 0.25)})`;
+        c.lineWidth = 1.6;
+        c.stroke();
+
+        /* Crescent specular highlight */
+        c.fillStyle = `rgba(255,255,255,${0.78 * intensity})`;
+        c.beginPath();
+        c.ellipse(bx - rr * 0.32, by - rr * 0.32, rr * 0.26, rr * 0.14, -0.6, 0, TAU);
+        c.fill();
+      } else {
+        /* Popping ripple ring */
+        const pk = (ph - 0.78) / 0.22;
+        const rr = maxR * (1.0 + pk * 0.65);
+        c.strokeStyle = `rgba(255,255,255,${0.55 * (1 - pk) * intensity})`;
+        c.lineWidth = 2.0 * (1 - pk * 0.5);
+        c.beginPath();
+        c.arc(bx, by, rr, 0, TAU);
+        c.stroke();
+      }
+    }
+    c.restore();
   };
 
-  /** sheen — the wet highlight across a liquid or a finished dish. */
+  /** sheen — warm wet highlight arc across a finished dish or liquid. */
   E.sheen = function (x, y, r, o) {
     o = o || {};
+    const c = E.ctx;
     const a = o.alpha == null ? 0.28 : o.alpha;
-    E.stroke(E.arcPts(x, y, r * 0.72, r * 0.52, -Math.PI * 0.86, -Math.PI * 0.42, 12), {
-      color: o.fill || 'rgba(255,255,255,0.85)', w: r * 0.05, seed: 990, smooth: true, alpha: a,
-    });
+    if (a <= 0.01) return;
+    c.save();
+    c.strokeStyle = o.fill || `rgba(255,253,240,${a})`;
+    c.lineWidth = r * 0.045;
+    c.lineCap = 'round';
+    c.beginPath();
+    c.ellipse(x, y, r * 0.72, r * 0.52, 0, -Math.PI * 0.86, -Math.PI * 0.42);
+    c.stroke();
+    c.restore();
   };
 
   /* ============================================================ ingredients */
 
   /**
-   * ingredient — one icon per ingredient, for bowls, hands and the asset sheet.
-   * s is the icon's overall size; (x, y) is its centre.
+   * ingredient — cohesive painterly studio-lit icon for every ingredient.
+   * Zero harsh black cartoon outlines; consistent soft lighting & scale.
    */
   E.ingredient = function (kind, x, y, s, o) {
     o = o || {};
@@ -1183,81 +2300,149 @@
 
     switch (kind) {
       case 'mustard': {
-        /* small round seeds with a hard, oily shell */
-        for (let i = 0; i < 11; i++) {
-          const a = E.hash(11 + i) * TAU, d = Math.sqrt(E.hash(41 + i)) * 30 * u;
-          const rr = 5.2 * u * (0.86 + E.hash(61 + i) * 0.28);
-          E.sphere3d(x + Math.cos(a) * d, y + Math.sin(a) * d, rr, {
-            fill: '#8A5C2E', gloss: true, shadow: i % 4 === 0,
+        E.softShadow(x + 2 * u, y + 10 * u, 30 * u, 16 * u, 0.18);
+        for (let i = 0; i < 14; i++) {
+          const a = E.hash(11 + i) * TAU, d = Math.sqrt(E.hash(41 + i)) * 28 * u;
+          const rr = 5.4 * u * (0.85 + E.hash(61 + i) * 0.30);
+          E.sphere3d(x + Math.cos(a) * d, y + Math.sin(a) * d * 0.84, rr, {
+            fill: i % 3 === 0 ? '#3E2614' : '#6A4222', gloss: true, shadow: i % 4 === 0,
           });
         }
         break;
       }
       case 'urad': {
-        /* split urad dal: a cream half-disc, lit across its dome */
-        for (let i = 0; i < 9; i++) {
-          const a = E.hash(13 + i) * TAU, d = Math.sqrt(E.hash(43 + i)) * 28 * u;
-          E.sphere3d(x + Math.cos(a) * d, y + Math.sin(a) * d, 9 * u, {
-            fill: '#EFDCA8', ry: 6.4 * u, rot: a, gloss: true, shadow: i % 3 === 0,
+        E.softShadow(x + 2 * u, y + 10 * u, 30 * u, 16 * u, 0.18);
+        for (let i = 0; i < 11; i++) {
+          const a = E.hash(13 + i) * TAU, d = Math.sqrt(E.hash(43 + i)) * 27 * u;
+          E.sphere3d(x + Math.cos(a) * d, y + Math.sin(a) * d * 0.84, 8.6 * u, {
+            fill: '#F1E2B8', ry: 6.2 * u, rot: a, gloss: true, shadow: i % 3 === 0,
           });
         }
         break;
       }
       case 'peanut': {
-        /* two lobes in one shell, with a papery ridge between them */
         for (let i = 0; i < 3; i++) {
-          const px = x + (i - 1) * 21 * u, py = y + (i % 2 ? 8 : -6) * u;
-          const rot = E.hash(64 + i) * 0.8 - 0.4;
-          E.softShadow(px + 3 * u, py + 7 * u, 26 * u, 15 * u, 0.26);
+          const px = x + (i - 1) * 20 * u, py = y + (i % 2 ? 7 : -6) * u;
+          const rot = E.hash(64 + i) * 0.7 - 0.35;
+          E.softShadow(px + 3 * u, py + 7 * u, 24 * u, 14 * u, 0.24);
           for (const side of [-1, 1]) {
-            E.sphere3d(px + side * 7.5 * u, py + side * rot * 5 * u, 10.5 * u, {
-              fill: '#D9A25F', ry: 8.5 * u, rot, gloss: true,
+            E.sphere3d(px + side * 7.2 * u, py + side * rot * 4.5 * u, 10.2 * u, {
+              fill: i === 1 ? '#C67D42' : '#DDA662', ry: 8.2 * u, rot, gloss: true,
             });
           }
-          E.stroke([[px - 4 * u, py - 8 * u], [px, py + 1 * u], [px + 5 * u, py + 8 * u]], {
-            color: 'rgba(150,96,36,0.55)', w: 1.4, seed: 66 + i, smooth: true, amp: 0.4,
-          });
-          E.stroke([[px - 10 * u, py - 6 * u], [px - 6 * u, py + 2 * u]], {
-            color: 'rgba(255,238,204,0.45)', w: 1.4, seed: 67 + i,
-          });
         }
         break;
       }
       case 'cashew': {
-        /* a cashew: a thick, pale comma with a hard outline and a lit back */
-        for (let i = 0; i < 3; i++) {
-          const a = E.hash(70 + i) * TAU, d = 19 * u;
-          c.save();
-          c.translate(x + Math.cos(a) * d, y + Math.sin(a) * d);
-          c.rotate(a + 0.7);
-          const R = 14 * u;
-          const path = [
-            [-R * 0.78, R * 0.34], [-R * 0.44, -R * 0.34], [R * 0.06, -R * 0.44], [R * 0.72, R * 0.14],
-          ];
-          E.stroke(path, { color: P.ink, w: 12.5 * u, seed: 72 + i, smooth: true, amp: 0.4 });
-          E.stroke(path, { color: '#DFBC85', w: 9.5 * u, seed: 72 + i, smooth: true, amp: 0.4 });
-          E.stroke(path.map((p) => [p[0] - 0.8 * u, p[1] - 1.8 * u]), {
-            color: '#FBF0D6', w: 4.6 * u, seed: 73 + i, smooth: true, amp: 0.3,
-          });
-          E.stroke(path.map((p) => [p[0] + 0.4 * u, p[1] + 2.4 * u]), {
-            color: 'rgba(168,116,52,0.55)', w: 2.6 * u, seed: 75 + i, smooth: true, amp: 0.3,
-          });
-          c.restore();
+        /* Three plump, softly shaded cashews — matching in-pan style! */
+        const layout = [
+          [-16, -6, -0.5, 0.15],
+          [16, -4, 1.2, 0.30],
+          [0, 14, 2.5, 0.22],
+        ];
+        for (const [dx, dy, rot, toast] of layout) {
+          drawCashew(x + dx * u, y + dy * u, 34 * u, rot, toast);
         }
         break;
       }
       case 'leaf': {
-        E.curryLeaves(x, y, 24 * u, { n: 9, size: 30 * u, seed: 80 });
+        /* Fresh curry leaf sprig with slender stem & paired glossy leaflets */
+        c.save();
+        c.translate(x, y);
+        c.rotate(-0.35);
+        E.softShadow(3 * u, 10 * u, 30 * u, 16 * u, 0.22);
+        c.strokeStyle = '#3C6A28';
+        c.lineWidth = 2.6 * u;
+        c.lineCap = 'round';
+        c.beginPath();
+        c.moveTo(-26 * u, 18 * u);
+        c.quadraticCurveTo(0, 0, 26 * u, -18 * u);
+        c.stroke();
+        const pairs = [-0.62, -0.15, 0.35];
+        for (let i = 0; i < pairs.length; i++) {
+          const p = pairs[i];
+          const bx = p * 28 * u, by = -p * 19 * u;
+          for (const side of [-1, 1]) {
+            c.save();
+            c.translate(bx + side * 9 * u, by + side * 8 * u);
+            c.rotate(side * 0.85 - 0.25);
+            const s2 = 25 * u * (1 - i * 0.1);
+            const lf = [
+              [-s2 * 0.5, 0], [-s2 * 0.2, -s2 * 0.22], [s2 * 0.25, -s2 * 0.16],
+              [s2 * 0.5, 0], [s2 * 0.25, s2 * 0.16], [-s2 * 0.2, s2 * 0.22],
+            ];
+            const lg = c.createLinearGradient(0, -s2 * 0.25, 0, s2 * 0.25);
+            lg.addColorStop(0, '#85BF54');
+            lg.addColorStop(0.5, '#437A2A');
+            lg.addColorStop(1, '#1E4216');
+            E._trace(c, lf, true, true);
+            c.fillStyle = lg;
+            c.fill();
+            c.strokeStyle = 'rgba(18,40,12,0.38)';
+            c.lineWidth = 1;
+            c.stroke();
+            c.fillStyle = 'rgba(232,248,205,0.45)';
+            c.beginPath();
+            c.ellipse(-s2 * 0.12, -s2 * 0.08, s2 * 0.14, s2 * 0.05, -0.2, 0, TAU);
+            c.fill();
+            c.restore();
+          }
+        }
+        c.restore();
         break;
       }
       case 'chilli': {
-        E.propChilli(x, y, s * 0.95, { col: '#5C8A3A', seed: 90, rot: o.rot || 0 });
+        /* Sleek, glossy fresh Indian green chilli (same visual language & scale!) */
+        c.save();
+        c.translate(x, y);
+        c.rotate(o.rot == null ? -0.45 : o.rot);
+        E.softShadow(4 * u, 11 * u, 30 * u, 13 * u, 0.26);
+
+        /* Slender curved green stem */
+        c.strokeStyle = '#3B6524';
+        c.lineWidth = 3.2 * u;
+        c.lineCap = 'round';
+        c.beginPath();
+        c.moveTo(-22 * u, -2 * u);
+        c.quadraticCurveTo(-30 * u, -8 * u, -34 * u, -3 * u);
+        c.stroke();
+
+        /* Tapered curved chilli pod */
+        const pod = [
+          [-22 * u, -6 * u], [-6 * u, -11 * u], [14 * u, -8 * u],
+          [32 * u, 4 * u], [16 * u, 9 * u], [-4 * u, 10 * u], [-22 * u, 5 * u],
+        ];
+        const cg = c.createLinearGradient(-10 * u, -12 * u, 10 * u, 12 * u);
+        cg.addColorStop(0, '#84C34C');
+        cg.addColorStop(0.45, '#4B8B2D');
+        cg.addColorStop(1, '#234F16');
+        E._trace(c, pod, true, true);
+        c.fillStyle = cg;
+        c.fill();
+        c.lineWidth = 1.6 * u;
+        c.strokeStyle = 'rgba(20,44,12,0.52)';
+        c.stroke();
+
+        /* Glossy specular highlight along upper curve */
+        c.strokeStyle = 'rgba(235,252,208,0.62)';
+        c.lineWidth = 3.0 * u;
+        c.lineCap = 'round';
+        c.beginPath();
+        c.moveTo(-14 * u, -5 * u);
+        c.quadraticCurveTo(2 * u, -7 * u, 18 * u, -2 * u);
+        c.stroke();
+
+        /* Calyx cap */
+        c.fillStyle = '#356020';
+        c.beginPath();
+        c.ellipse(-21 * u, -0.5 * u, 4.5 * u, 6.2 * u, 0, 0, TAU);
+        c.fill();
+        c.restore();
         break;
       }
       case 'onion': {
-        /* an onion cut in half: the rings read instantly from above */
         const R = 30 * u;
-        E.softShadow(x + 3 * u, y + 9 * u, R * 1.08, R * 0.52, 0.26);
+        E.softShadow(x + 3 * u, y + 9 * u, R * 1.08, R * 0.50, 0.24);
         const dome = [];
         for (let k = 0; k <= 20; k++) {
           const a = Math.PI + (Math.PI * k) / 20;
@@ -1267,425 +2452,776 @@
         E._trace(c, dome, true, true);
         c.clip();
         const og = c.createLinearGradient(x, y - R, x, y + 2 * u);
-        og.addColorStop(0, '#FFFBF4');
-        og.addColorStop(0.55, '#F4E7EC');
-        og.addColorStop(1, '#E7D2DC');
+        og.addColorStop(0, '#FFFBF5');
+        og.addColorStop(0.55, '#F5E4EC');
+        og.addColorStop(1, '#E2C3D4');
         c.fillStyle = og;
         c.fillRect(x - R, y - R, R * 2, R * 2);
         c.restore();
 
-        /* the layers */
         for (const f of [0.78, 0.60, 0.42, 0.24]) {
-          c.save();
           c.beginPath();
           c.ellipse(x, y, R * f, R * 0.92 * f, 0, Math.PI, Math.PI * 2);
-          c.lineWidth = Math.max(1.4, 1.5 * u);
-          c.strokeStyle = 'rgba(176,124,150,0.42)';
+          c.lineWidth = Math.max(1.3, 1.5 * u);
+          c.strokeStyle = 'rgba(170,112,142,0.46)';
           c.stroke();
-          c.restore();
         }
-        /* the papery skin along the outer curve */
-        c.save();
         c.beginPath();
         c.ellipse(x, y, R, R * 0.92, 0, Math.PI, Math.PI * 2);
         c.lineWidth = 2.6 * u;
-        c.strokeStyle = 'rgba(150,92,120,0.60)';
+        c.strokeStyle = 'rgba(142,76,112,0.68)';
         c.stroke();
-        c.restore();
-        /* flat, cut edge and a wet highlight */
-        E.stroke([[x - R, y], [x + R, y]], {
-          color: 'rgba(96,60,78,0.85)', w: 2.2 * u, seed: 103,
-        });
-        E.stroke([
-          [x - R * 0.78, y - R * 0.50], [x - R * 0.30, y - R * 0.82], [x + R * 0.30, y - R * 0.80],
-        ], {
-          color: 'rgba(255,255,255,0.75)', w: 3.4 * u, seed: 104, smooth: true, amp: 0.3,
-        });
+        c.beginPath();
+        c.moveTo(x - R, y);
+        c.lineTo(x + R, y);
+        c.strokeStyle = 'rgba(98,58,80,0.75)';
+        c.lineWidth = 2.0 * u;
+        c.stroke();
         break;
       }
       case 'tomato': {
-        E.softShadow(x + 4 * u, y + 11 * u, 33 * u, 27 * u, 0.30);
-        const g = c.createRadialGradient(x - 12 * u, y - 14 * u, 3 * u, x, y, 32 * u);
-        g.addColorStop(0, '#EC7459');
-        g.addColorStop(0.52, '#C93D2B');
-        g.addColorStop(1, '#8A2013');
-        E.circle(x, y, 30 * u, { fill: null, ink: P.ink, lw: 2.4, seed: 200, amp: 0.9 });
+        E.softShadow(x + 4 * u, y + 11 * u, 33 * u, 26 * u, 0.28);
+        const g = c.createRadialGradient(x - 12 * u, y - 14 * u, 3 * u, x, y, 31 * u);
+        g.addColorStop(0, '#F07A5E');
+        g.addColorStop(0.52, '#CA3C29');
+        g.addColorStop(1, '#821D11');
         c.save();
         c.beginPath();
         c.arc(x, y, 29 * u, 0, TAU);
-        c.clip();
         c.fillStyle = g;
-        c.fillRect(x - 32 * u, y - 32 * u, 64 * u, 64 * u);
-        E.circle(x - 11 * u, y - 13 * u, 9 * u, {
-          ry: 6 * u, fill: 'rgba(255,226,214,0.55)', ink: null, seed: 201, amp: 0.5,
-        });
-        c.restore();
-        /* the calyx: five sepals and the stem scar */
+        c.fill();
+        c.lineWidth = 1.8 * u;
+        c.strokeStyle = 'rgba(84,18,10,0.55)';
+        c.stroke();
+        c.fillStyle = 'rgba(255,230,218,0.58)';
+        c.beginPath();
+        c.ellipse(x - 11 * u, y - 12 * u, 8.5 * u, 5.2 * u, -0.55, 0, TAU);
+        c.fill();
         for (let i = 0; i < 5; i++) {
           const a = (i / 5) * TAU - 0.4;
           E.poly([
-            [x, y - 8 * u],
-            [x + Math.cos(a) * 17 * u, y - 8 * u + Math.sin(a) * 11 * u],
-            [x + Math.cos(a + 0.5) * 11 * u, y - 8 * u + Math.sin(a + 0.5) * 9 * u],
-          ], { fill: i % 2 ? '#4F7A38' : '#3E6329', ink: null, seed: 202 + i, smooth: true, amp: 0.4 });
+            [x, y - 7 * u],
+            [x + Math.cos(a) * 16 * u, y - 7 * u + Math.sin(a) * 10 * u],
+            [x + Math.cos(a + 0.5) * 10 * u, y - 7 * u + Math.sin(a + 0.5) * 8 * u],
+          ], { fill: i % 2 ? '#52803A' : '#3E6528', ink: null, seed: 202 + i, smooth: true, amp: 0.3 });
         }
+        c.restore();
         break;
       }
       case 'ginger': {
-        E.softShadow(x + 4 * u, y + 9 * u, 32 * u, 20 * u, 0.28);
-        const knob = E.roundedPoly([
-          [x - 26 * u, y + 4 * u], [x - 18 * u, y - 16 * u], [x + 2 * u, y - 22 * u],
-          [x + 20 * u, y - 10 * u], [x + 26 * u, y + 8 * u], [x + 6 * u, y + 20 * u],
-          [x - 14 * u, y + 18 * u],
-        ], 8 * u, 5);
-        E.poly(knob, { fill: null, ink: P.ink, lw: 2.2, seed: 210, smooth: true, amp: 0.9 });
+        /* Authentic branching knobby ginger root + fresh pale-gold cut face */
         c.save();
-        E._trace(c, E.roughen(knob, 210, 0.9), true, true);
-        c.clip();
-        const gg = c.createLinearGradient(x - 24 * u, y - 22 * u, x + 22 * u, y + 20 * u);
-        gg.addColorStop(0, '#E4C089');
-        gg.addColorStop(0.5, '#C89A5E');
-        gg.addColorStop(1, '#9A7139');
+        c.translate(x, y);
+        E.softShadow(3 * u, 11 * u, 32 * u, 18 * u, 0.26);
+
+        const body = [
+          [-28 * u, 6 * u], [-20 * u, -10 * u], [-6 * u, -6 * u],
+          [0, -22 * u], [13 * u, -18 * u], [14 * u, -4 * u],
+          [28 * u, 2 * u], [24 * u, 16 * u], [4 * u, 16 * u], [-16 * u, 18 * u],
+        ];
+        const gg = c.createLinearGradient(-24 * u, -22 * u, 24 * u, 18 * u);
+        gg.addColorStop(0, '#E8C58E');
+        gg.addColorStop(0.55, '#C7975A');
+        gg.addColorStop(1, '#8F6431');
+        E._trace(c, body, true, true);
         c.fillStyle = gg;
-        c.fillRect(x - 34 * u, y - 30 * u, 70 * u, 60 * u);
-        /* fibre lines along the rhizome */
-        for (let i = 0; i < 3; i++) {
-          E.stroke([
-            [x - 20 * u, y - 6 * u + i * 7 * u],
-            [x - 4 * u, y - 1 * u + i * 7 * u],
-            [x + 14 * u, y - 5 * u + i * 6 * u],
-          ], {
-            color: 'rgba(120,84,38,0.35)', w: 1.8, seed: 211 + i, smooth: true, amp: 0.4,
-          });
+        c.fill();
+        c.lineWidth = 1.6 * u;
+        c.strokeStyle = 'rgba(104,68,28,0.55)';
+        c.stroke();
+
+        /* Papery ginger rings */
+        c.strokeStyle = 'rgba(122,82,36,0.42)';
+        c.lineWidth = 1.5 * u;
+        for (const [rx, ry, rw] of [[-12, 2, 10], [4, 4, 11], [6, -10, 7]]) {
+          c.beginPath();
+          c.arc(rx * u, ry * u, rw * u, -0.7, 0.7);
+          c.stroke();
         }
-        E.stroke([[x - 24 * u, y - 14 * u], [x - 8 * u, y - 19 * u], [x + 8 * u, y - 14 * u]], {
-          color: 'rgba(255,240,210,0.45)', w: 5 * u, seed: 215, smooth: true, amp: 0.4,
-        });
+        /* Fresh sliced pale-yellow end cap on right knob */
+        c.fillStyle = '#F7E7B4';
+        c.beginPath();
+        c.ellipse(24 * u, 8 * u, 5.5 * u, 7.5 * u, 0.2, 0, TAU);
+        c.fill();
+        c.strokeStyle = 'rgba(156,118,58,0.5)';
+        c.lineWidth = 1.2 * u;
+        c.stroke();
         c.restore();
         break;
       }
       case 'garlic': {
-        E.softShadow(x + 3 * u, y + 12 * u, 28 * u, 20 * u, 0.30);
-        /* a bulb: round shoulders, a flat base, a short dry stem on top */
-        const bulb = [
-          [x - 4 * u, y - 30 * u], [x + 6 * u, y - 30 * u],
-          [x + 14 * u, y - 18 * u], [x + 20 * u, y + 2 * u],
-          [x + 13 * u, y + 17 * u], [x, y + 21 * u],
-          [x - 13 * u, y + 17 * u], [x - 20 * u, y + 2 * u],
-          [x - 14 * u, y - 18 * u],
-        ];
-        E.poly(bulb, { fill: null, ink: P.ink, lw: 2.2, seed: 220, smooth: true, amp: 0.7 });
+        /* Plump multi-clove garlic bulb with warm papery ivory-blush shading */
         c.save();
-        E._trace(c, E.roughen(bulb, 220, 0.7), true, true);
-        c.clip();
-        const wg = c.createLinearGradient(x - 20 * u, y - 26 * u, x + 18 * u, y + 20 * u);
-        wg.addColorStop(0, '#FFFDF6');
-        wg.addColorStop(0.5, '#F3ECDB');
-        wg.addColorStop(1, '#CBBEA1');
-        c.fillStyle = wg;
-        c.fillRect(x - 26 * u, y - 34 * u, 52 * u, 60 * u);
-        /* the clove seams: they bow outward, so each clove looks rounded */
-        for (const dx of [-0.72, -0.24, 0.24, 0.72]) {
-          const ex = x + dx * 15 * u;
-          E.stroke([
-            [x + dx * 4 * u, y - 24 * u],
-            [x + dx * 13 * u, y - 4 * u],
-            [ex, y + 16 * u],
-          ], {
-            color: 'rgba(138,124,96,0.45)', w: 1.7, seed: 221 + dx * 10, smooth: true, amp: 0.5,
-          });
-          E.stroke([
-            [x + dx * 7 * u, y - 12 * u],
-            [x + dx * 14.5 * u, y + 4 * u],
-            [ex - 1.5 * u, y + 14 * u],
-          ], {
-            color: 'rgba(255,255,255,0.60)', w: 2 * u, seed: 231 + dx * 10, alpha: 0.85,
-          });
+        c.translate(x, y);
+        E.softShadow(3 * u, 13 * u, 28 * u, 16 * u, 0.26);
+        /* Dry top neck */
+        c.fillStyle = '#C9B99A';
+        c.beginPath();
+        c.roundRect(-4 * u, -32 * u, 8 * u, 16 * u, 3 * u);
+        c.fill();
+
+        /* Three overlapping rounded cloves */
+        const cloves = [
+          [-12 * u, 2 * u, 13 * u, 18 * u, 0.22, '#EFE6D8', '#C6B49D'],
+          [12 * u, 2 * u, 13 * u, 18 * u, -0.22, '#F4ECE0', '#C4B199'],
+          [0, 4 * u, 14 * u, 20 * u, 0, '#FFFDF7', '#D6C6B2'],
+        ];
+        for (const [cx2, cy2, rx, ry, rot, c0, c1] of cloves) {
+          c.save();
+          c.translate(cx2, cy2);
+          c.rotate(rot);
+          const cg = c.createRadialGradient(-rx * 0.3, -ry * 0.3, rx * 0.1, 0, 0, ry * 1.1);
+          cg.addColorStop(0, c0);
+          cg.addColorStop(0.65, '#ECE2D4');
+          cg.addColorStop(1, c1);
+          c.fillStyle = cg;
+          c.beginPath();
+          c.ellipse(0, 0, rx, ry, 0, 0, TAU);
+          c.fill();
+          c.strokeStyle = 'rgba(148,126,104,0.45)';
+          c.lineWidth = 1.3 * u;
+          c.stroke();
+          c.restore();
         }
-        /* the papery base */
-        E.stroke([[x - 12 * u, y + 16 * u], [x, y + 20 * u], [x + 12 * u, y + 16 * u]], {
-          color: 'rgba(168,152,120,0.50)', w: 2, seed: 226, alpha: 0.9, smooth: true, amp: 0.4,
-        });
+        /* Subtle lavender blush & root base */
+        c.strokeStyle = 'rgba(168,122,138,0.28)';
+        c.lineWidth = 2 * u;
+        c.beginPath();
+        c.moveTo(-4 * u, -14 * u);
+        c.quadraticCurveTo(-8 * u, 4 * u, -4 * u, 18 * u);
+        c.stroke();
         c.restore();
-        /* dry stem */
-        E.stroke([[x + 1 * u, y - 29 * u], [x + 3 * u, y - 37 * u]], {
-          color: '#9C8A66', w: 3 * u, seed: 227,
-        });
         break;
       }
       case 'coriander': {
-        /* a sprig: one stem, leaflets in pairs, serrated edges */
-        const sx = x - 2 * u, sy = y + 24 * u;
-        E.stroke([[sx, sy], [sx, y + 2 * u]], { color: '#3E6329', w: 3, seed: 230 });
-        for (let i = 0; i < 6; i++) {
-          const side = i % 2 ? 1 : -1;
-          const along = 0.15 + (i / 6) * 0.72;
-          const bx = sx + side * 3 * u;
-          const by = E.lerp(sy, y - 2 * u, along);
-          const a = -Math.PI / 2 + side * (0.42 + (i / 6) * 0.52);
-          const len = 20 * u * (1 - along * 0.35);
-          E.stroke([[bx, by], [bx + Math.cos(a) * len * 0.55, by + Math.sin(a) * len * 0.55]], {
-            color: '#3E6329', w: 1.8, seed: 231 + i,
-          });
-          const lx = bx + Math.cos(a) * len * 0.72;
-          const ly = by + Math.sin(a) * len * 0.72;
-          const lr = len * 0.52;
-          const leafPts = [];
+        /* Lush organic cluster of feathery cilantro leaves on curving stems */
+        c.save();
+        c.translate(x, y);
+        E.softShadow(3 * u, 12 * u, 28 * u, 16 * u, 0.22);
+        const stems = [
+          [[-2, 26], [-8, 6], [-18, -8]],
+          [[0, 26], [2, 2], [0, -18]],
+          [[2, 26], [10, 8], [20, -6]],
+        ];
+        c.strokeStyle = '#3F6F28';
+        c.lineWidth = 2.4 * u;
+        c.lineCap = 'round';
+        for (const st of stems) {
+          c.beginPath();
+          c.moveTo(st[0][0] * u, st[0][1] * u);
+          c.quadraticCurveTo(st[1][0] * u, st[1][1] * u, st[2][0] * u, st[2][1] * u);
+          c.stroke();
+        }
+        const leaves = [
+          [-18, -8, 16, -0.4], [-4, -18, 18, 0.1], [16, -8, 16, 0.5],
+          [-12, 6, 13, -0.8], [12, 6, 13, 0.7], [2, -4, 15, -0.1],
+        ];
+        for (let i = 0; i < leaves.length; i++) {
+          const [lx, ly, lr, rot] = leaves[i];
+          c.save();
+          c.translate(lx * u, ly * u);
+          c.rotate(rot);
+          const lpts = [];
           for (let q = 0; q < 10; q++) {
             const aq = (q / 10) * TAU;
-            const jag = q % 2 ? 0.66 : 1.0;
-            leafPts.push([lx + Math.cos(aq) * lr * jag, ly + Math.sin(aq) * lr * 0.84 * jag]);
+            const jag = q % 2 ? 0.62 : 1.0;
+            lpts.push([Math.cos(aq) * lr * u * jag, Math.sin(aq) * lr * u * 0.85 * jag]);
           }
-          const lg = c.createLinearGradient(lx - lr, ly - lr, lx + lr, ly + lr);
-          lg.addColorStop(0, '#8CC45C');
-          lg.addColorStop(0.5, P.leaf);
-          lg.addColorStop(1, '#2C5520');
-          E._trace(c, leafPts, true, true);
+          const lg = c.createLinearGradient(-lr * u, -lr * u, lr * u, lr * u);
+          lg.addColorStop(0, '#96D462');
+          lg.addColorStop(0.55, '#549636');
+          lg.addColorStop(1, '#28521B');
+          E._trace(c, lpts, true, true);
           c.fillStyle = lg;
           c.fill();
-          c.lineWidth = 0.9;
-          c.strokeStyle = 'rgba(18,40,10,0.35)';
+          c.strokeStyle = 'rgba(20,44,12,0.34)';
+          c.lineWidth = 0.9 * u;
           c.stroke();
-          E.stroke([[lx - lr * 0.5, ly], [lx + lr * 0.5, ly]], {
-            color: 'rgba(226,244,198,0.50)', w: 1, seed: 240 + i, alpha: 0.85,
-          });
+          c.restore();
         }
+        c.restore();
         break;
       }
       case 'lemon': {
-        /* a lemon half, cut face up: waxed rind, pith, segmented pulp */
         c.save();
         c.translate(x, y);
         c.rotate(o.rot || -0.3);
         const LR = 30 * u;
-        c.save();
-        c.globalAlpha = 0.30;
-        c.fillStyle = 'rgba(30,20,6,0.6)';
-        c.beginPath();
-        c.ellipse(LR * 0.12, LR * 0.16, LR * 1.02, LR * 0.96, 0, 0, TAU);
-        c.fill();
-        c.restore();
+        E.softShadow(LR * 0.10, LR * 0.18, LR * 1.06, LR * 0.96, 0.28);
         const rg = c.createRadialGradient(-LR * 0.34, -LR * 0.38, LR * 0.1, 0, 0, LR);
-        rg.addColorStop(0, '#FBE67E');
-        rg.addColorStop(0.68, '#E7C42F');
-        rg.addColorStop(1, '#C79A18');
-        E.circle(0, 0, LR, { fill: null, ink: P.ink, lw: 2.4, seed: 240, amp: 0.8 });
-        c.save();
+        rg.addColorStop(0, '#FCE87E');
+        rg.addColorStop(0.68, '#E7C32D');
+        rg.addColorStop(1, '#C29416');
         c.beginPath();
-        c.arc(0, 0, LR - 1.2 * u, 0, TAU);
-        c.clip();
+        c.arc(0, 0, LR, 0, TAU);
         c.fillStyle = rg;
-        c.fillRect(-LR, -LR, LR * 2, LR * 2);
-        c.restore();
-        E.circle(0, 0, LR * 0.85, { fill: '#FFF9DC', ink: null, seed: 241, amp: 0.6 });
+        c.fill();
+        c.strokeStyle = 'rgba(116,84,12,0.55)';
+        c.lineWidth = 1.8 * u;
+        c.stroke();
+
+        c.fillStyle = '#FFF9DE';
+        c.beginPath();
+        c.arc(0, 0, LR * 0.85, 0, TAU);
+        c.fill();
+
         const pg = c.createRadialGradient(-LR * 0.16, -LR * 0.18, LR * 0.04, 0, 0, LR * 0.76);
-        pg.addColorStop(0, '#FEF7B8');
-        pg.addColorStop(0.7, '#F8E379');
-        pg.addColorStop(1, '#E7CA4C');
-        E.circle(0, 0, LR * 0.76, { fill: null, ink: null, seed: 242, amp: 0.4 });
-        c.save();
+        pg.addColorStop(0, '#FEF8BA');
+        pg.addColorStop(0.7, '#F7E172');
+        pg.addColorStop(1, '#E5C642');
+        c.fillStyle = pg;
         c.beginPath();
         c.arc(0, 0, LR * 0.76, 0, TAU);
-        c.clip();
-        c.fillStyle = pg;
-        c.fillRect(-LR, -LR, LR * 2, LR * 2);
+        c.fill();
+
         for (let i = 0; i < 7; i++) {
           const a = (i / 7) * TAU + 0.2;
-          E.stroke([[0, 0], [Math.cos(a) * LR * 0.74, Math.sin(a) * LR * 0.74]], {
-            color: '#FFFBDF', w: 2, seed: 243 + i, alpha: 0.95,
-          });
-        }
-        for (let i = 0; i < 10; i++) {
-          const a = E.hash(260 + i) * TAU;
-          const d = Math.sqrt(E.hash(270 + i)) * LR * 0.66;
-          c.save();
-          c.globalAlpha = 0.35;
-          c.fillStyle = '#FFFDF0';
+          c.strokeStyle = '#FFFCE2';
+          c.lineWidth = 2.0 * u;
           c.beginPath();
-          c.ellipse(Math.cos(a) * d, Math.sin(a) * d, LR * 0.045, LR * 0.035, 0, 0, TAU);
-          c.fill();
-          c.restore();
+          c.moveTo(0, 0);
+          c.lineTo(Math.cos(a) * LR * 0.75, Math.sin(a) * LR * 0.75);
+          c.stroke();
         }
-        c.restore();
-        /* the waxed rind catches one band of light */
-        E.stroke([
-          [Math.cos(-1.35) * LR * 0.93, Math.sin(-1.35) * LR * 0.93],
-          [Math.cos(-1.02) * LR * 0.96, Math.sin(-1.02) * LR * 0.96],
-          [Math.cos(-0.70) * LR * 0.96, Math.sin(-0.70) * LR * 0.96],
-        ], {
-          color: 'rgba(255,255,255,0.55)', w: LR * 0.07, seed: 244, smooth: true, amp: 0.4,
-        });
+        c.strokeStyle = 'rgba(255,255,255,0.6)';
+        c.lineWidth = LR * 0.07;
+        c.lineCap = 'round';
+        c.beginPath();
+        c.arc(0, 0, LR * 0.93, -1.35, -0.68);
+        c.stroke();
         c.restore();
         break;
       }
       case 'turmeric': {
-        E.powder(x, y, 30 * u, { n: 160, size: 2.4 * u, seed: 250 });
+        /* Vibrant saffron-gold velvet spice mound with fine scattered dust */
+        E.softShadow(x + 2 * u, y + 11 * u, 32 * u, 16 * u, 0.22);
+        c.save();
+        const halo = c.createRadialGradient(x, y + 2 * u, 8 * u, x, y + 2 * u, 36 * u);
+        halo.addColorStop(0, 'rgba(228,154,22,0.36)');
+        halo.addColorStop(1, 'rgba(228,154,22,0)');
+        c.fillStyle = halo;
+        c.beginPath();
+        c.arc(x, y + 2 * u, 36 * u, 0, TAU);
+        c.fill();
+
+        /* Soft conical mound silhouette */
+        const mpts = [
+          [x - 28 * u, y + 10 * u], [x - 16 * u, y - 6 * u], [x - 3 * u, y - 19 * u],
+          [x + 12 * u, y - 10 * u], [x + 28 * u, y + 8 * u], [x + 14 * u, y + 19 * u],
+          [x - 14 * u, y + 19 * u],
+        ];
+        const tg = c.createRadialGradient(x - 6 * u, y - 10 * u, 3 * u, x, y + 4 * u, 32 * u);
+        tg.addColorStop(0, '#F9C938');
+        tg.addColorStop(0.55, '#E49B1B');
+        tg.addColorStop(1, '#AE6809');
+        E._trace(c, mpts, true, true);
+        c.fillStyle = tg;
+        c.fill();
+
+        /* Fine velvety spice dust specks */
+        for (let i = 0; i < 60; i++) {
+          const a = E.hash(250 + i * 2.1) * TAU;
+          const d = Math.sqrt(E.hash(310 + i * 1.7)) * 33 * u;
+          c.fillStyle = E.hash(370 + i) < 0.5 ? 'rgba(255,216,86,0.75)' : 'rgba(182,108,10,0.62)';
+          c.beginPath();
+          c.arc(x + Math.cos(a) * d, y + 4 * u + Math.sin(a) * d * 0.62, (1.1 + E.hash(410 + i) * 1.6) * u, 0, TAU);
+          c.fill();
+        }
+        c.restore();
         break;
       }
       case 'salt': {
-        /* a small heap of fine grains: a mound, then crystal facets on top */
-        E.softShadow(x + 1 * u, y + 10 * u, 27 * u, 13 * u, 0.18);
+        /* Crisp sea-salt mound in a dark slate pinch accent so white crystals pop */
+        E.softShadow(x + 2 * u, y + 11 * u, 28 * u, 14 * u, 0.24);
         c.save();
-        const mg = c.createRadialGradient(x - 7 * u, y - 8 * u, 3 * u, x, y, 28 * u);
-        mg.addColorStop(0, '#FFFFFF');
-        mg.addColorStop(0.6, '#F4F2EB');
-        mg.addColorStop(1, '#DDD8CC');
+        /* Subtle dark stoneware base ring to frame bright white salt crystals */
+        c.fillStyle = 'rgba(130,118,104,0.28)';
         c.beginPath();
-        c.ellipse(x, y + 1 * u, 26 * u, 19 * u, 0, 0, TAU);
+        c.ellipse(x, y + 5 * u, 29 * u, 19 * u, 0, 0, TAU);
+        c.fill();
+
+        const mg = c.createRadialGradient(x - 7 * u, y - 8 * u, 3 * u, x, y + 1 * u, 28 * u);
+        mg.addColorStop(0, '#FFFFFF');
+        mg.addColorStop(0.55, '#F2EFE7');
+        mg.addColorStop(1, '#CBC4B6');
+        c.beginPath();
+        c.ellipse(x, y + 2 * u, 26 * u, 17 * u, 0, 0, TAU);
         c.fillStyle = mg;
         c.fill();
-        c.restore();
-        /* facets: each grain catches the light on its upper face */
-        for (let i = 0; i < 26; i++) {
+        c.strokeStyle = 'rgba(132,122,108,0.45)';
+        c.lineWidth = 1.2 * u;
+        c.stroke();
+
+        for (let i = 0; i < 30; i++) {
           const a = E.hash(260 + i) * TAU;
-          const d = Math.sqrt(E.hash(290 + i)) * 23 * u;
-          const cx2 = x + Math.cos(a) * d, cy2 = y + Math.sin(a) * d * 0.74;
+          const d = Math.sqrt(E.hash(290 + i)) * 22 * u;
           const cs = 2.9 * u * (0.7 + E.hash(310 + i) * 0.6);
-          const rot2 = E.hash(330 + i) * TAU;
-          c.save();
-          c.translate(cx2, cy2);
-          c.rotate(rot2);
-          E.poly([[-cs, -cs * 0.7], [cs * 0.8, -cs], [cs, cs * 0.5], [cs * 0.1, cs], [-cs * 0.8, cs * 0.4]], {
-            fill: '#F2F0E9', ink: 'rgba(120,112,98,0.45)', lw: 0.8, seed: 300 + i, smooth: false, amp: 0.22,
-          });
-          E.poly([[-cs, -cs * 0.7], [cs * 0.8, -cs], [cs * 0.2, -cs * 0.15], [-cs * 0.6, 0]], {
-            fill: '#FFFFFF', ink: null, seed: 320 + i, smooth: false, amp: 0.15,
-          });
-          c.restore();
+          const cx2 = x + Math.cos(a) * d;
+          const cy2 = y + 1 * u + Math.sin(a) * d * 0.68;
+          c.fillStyle = i % 3 === 0 ? '#FFFFFF' : '#E6E1D5';
+          c.strokeStyle = 'rgba(128,118,104,0.45)';
+          c.lineWidth = 0.7 * u;
+          c.fillRect(cx2 - cs / 2, cy2 - cs / 2, cs, cs);
+          c.strokeRect(cx2 - cs / 2, cy2 - cs / 2, cs, cs);
         }
-        /* a few bright specular specks, the tell of salt */
-        for (let i = 0; i < 6; i++) {
-          const a = E.hash(360 + i) * TAU, d = Math.sqrt(E.hash(380 + i)) * 18 * u;
-          c.save();
-          c.globalAlpha = 0.9;
-          c.fillStyle = '#FFFFFF';
-          c.beginPath();
-          c.arc(x + Math.cos(a) * d, y + Math.sin(a) * d * 0.7, 1.5 * u, 0, TAU);
-          c.fill();
-          c.restore();
-        }
+        c.restore();
         break;
       }
       case 'sugar': {
-        /* sugar cubes, drawn as a solid with a top face and two sides */
-        for (let i = 0; i < 7; i++) {
-          const a = E.hash(320 + i) * TAU, d = Math.sqrt(E.hash(350 + i)) * 22 * u;
-          const w = 6.4 * u, hh = 3.4 * u;
+        for (let i = 0; i < 6; i++) {
+          const a = E.hash(320 + i) * TAU, d = Math.sqrt(E.hash(350 + i)) * 20 * u;
+          const w = 6.2 * u, hh = 3.3 * u;
           c.save();
           c.translate(x + Math.cos(a) * d, y + Math.sin(a) * d);
-          c.save();
-          c.globalAlpha = 0.22;
-          c.fillStyle = 'rgba(36,26,12,0.8)';
-          c.beginPath();
-          c.ellipse(w * 0.5, hh * 2.2, w * 1.25, hh * 0.9, 0, 0, TAU);
-          c.fill();
-          c.restore();
-          /* the two vertical sides */
           E.poly([[-w, 0], [0, hh], [0, hh * 3], [-w, hh * 2]], {
-            fill: '#DCD6C8', ink: 'rgba(90,84,76,0.6)', lw: 0.9, seed: 400 + i, smooth: false, amp: 0.2,
+            fill: '#DCD6C8', ink: 'rgba(110,104,96,0.45)', lw: 0.8, seed: 400 + i, smooth: false, amp: 0.15,
           });
           E.poly([[0, hh], [w, 0], [w, hh * 2], [0, hh * 3]], {
-            fill: '#F2EDE2', ink: 'rgba(90,84,76,0.6)', lw: 0.9, seed: 402 + i, smooth: false, amp: 0.2,
+            fill: '#F2EDE2', ink: 'rgba(110,104,96,0.45)', lw: 0.8, seed: 402 + i, smooth: false, amp: 0.15,
           });
-          /* the top catches the light */
           E.poly([[0, -hh], [w, 0], [0, hh], [-w, 0]], {
-            fill: '#FFFFFF', ink: 'rgba(90,84,76,0.6)', lw: 0.9, seed: 404 + i, smooth: false, amp: 0.2,
+            fill: '#FFFFFF', ink: 'rgba(110,104,96,0.45)', lw: 0.8, seed: 404 + i, smooth: false, amp: 0.15,
           });
           c.restore();
         }
         break;
       }
       case 'ghee': {
-        /* a soft dollop, glossy on top and sitting in its own shadow */
-        E.softShadow(x + 3 * u, y + 12 * u, 31 * u, 16 * u, 0.28);
+        E.softShadow(x + 3 * u, y + 12 * u, 30 * u, 16 * u, 0.26);
         const blob = E.roundedPoly([
           [x - 26 * u, y + 6 * u], [x - 10 * u, y - 16 * u], [x + 14 * u, y - 14 * u],
           [x + 26 * u, y + 4 * u], [x + 8 * u, y + 20 * u], [x - 14 * u, y + 18 * u],
         ], 10 * u, 6);
-        E.poly(blob, { fill: null, ink: P.ink, lw: 2.2, seed: 410, smooth: true, amp: 0.8 });
         c.save();
-        E._trace(c, E.roughen(blob, 410, 0.8), true, true);
-        c.clip();
-        const gg = c.createLinearGradient(x - 22 * u, y - 18 * u, x + 20 * u, y + 18 * u);
-        gg.addColorStop(0, '#FCE9A8');
-        gg.addColorStop(0.5, P.ghee);
-        gg.addColorStop(1, '#D8A93A');
+        E._trace(c, blob, true, true);
+        const gg = c.createRadialGradient(x - 8 * u, y - 6 * u, 3 * u, x, y + 2 * u, 30 * u);
+        gg.addColorStop(0, '#FFF1B6');
+        gg.addColorStop(0.55, P.ghee);
+        gg.addColorStop(1, '#CE9B2B');
         c.fillStyle = gg;
-        c.fillRect(x - 34 * u, y - 26 * u, 70 * u, 52 * u);
-        E.circle(x - 8 * u, y - 5 * u, 9 * u, {
-          ry: 5 * u, fill: 'rgba(255,252,226,0.75)', ink: null, seed: 411, amp: 0.5,
-        });
+        c.fill();
+        c.lineWidth = 1.6 * u;
+        c.strokeStyle = 'rgba(146,102,22,0.52)';
+        c.stroke();
+        c.fillStyle = 'rgba(255,253,234,0.78)';
+        c.beginPath();
+        c.ellipse(x - 8 * u, y - 5 * u, 9 * u, 4.5 * u, -0.35, 0, TAU);
+        c.fill();
         c.restore();
         break;
       }
       case 'rava': {
-        /* a spooned heap of coarse semolina */
         E.softShadow(x + 2 * u, y + 10 * u, 30 * u, 14 * u, 0.18);
         c.save();
         const rg = c.createRadialGradient(x - 8 * u, y - 10 * u, 4 * u, x, y, 32 * u);
-        rg.addColorStop(0, '#FCF5E4');
-        rg.addColorStop(0.62, '#F0E0C2');
-        rg.addColorStop(1, '#D9C295');
+        rg.addColorStop(0, '#FCF6E6');
+        rg.addColorStop(0.62, '#F0E0C0');
+        rg.addColorStop(1, '#D5BC8B');
         c.beginPath();
         c.ellipse(x, y + 3 * u, 30 * u, 20 * u, 0, 0, TAU);
         c.fillStyle = rg;
         c.fill();
-        c.restore();
-        /* granules, each catching the light on its top facet */
-        for (let i = 0; i < 34; i++) {
+        for (let i = 0; i < 48; i++) {
           const a = E.hash(1240 + i) * TAU;
           const d = Math.sqrt(E.hash(1280 + i)) * 27 * u;
-          const gx = x + Math.cos(a) * d, gy = y + Math.sin(a) * d * 0.72;
-          const gs = 4.2 * u * (0.7 + E.hash(1320 + i) * 0.7);
-          const rot = E.hash(1360 + i) * TAU;
-          c.save();
-          c.translate(gx, gy);
-          c.rotate(rot);
-          E.poly([
-            [-gs, -gs * 0.5], [gs * 0.7, -gs * 0.8], [gs, gs * 0.4], [-gs * 0.6, gs * 0.8],
-          ], {
-            fill: E.hash(1400 + i) < 0.25 ? '#DCC08A' : '#F6EBD3',
-            ink: 'rgba(140,112,74,0.35)', lw: 0.9,
-            seed: 1420 + i, smooth: false, amp: 0.2,
-          });
-          c.restore();
+          const gs = (1.8 + E.hash(1320 + i) * 2.0) * u;
+          c.fillStyle = E.hash(1400 + i) < 0.3 ? 'rgba(196,162,102,0.75)' : 'rgba(255,248,232,0.88)';
+          c.beginPath();
+          c.arc(x + Math.cos(a) * d, y + 3 * u + Math.sin(a) * d * 0.68, gs, 0, TAU);
+          c.fill();
         }
+        c.restore();
         break;
       }
       case 'poha': {
-        /* nine flakes on a ring, so every one is legible */
-        for (let i = 0; i < 9; i++) {
-          const a = (i / 9) * TAU + 0.35;
-          const d = (i % 2 ? 24 : 12) * u;
+        E.softShadow(x + 2 * u, y + 10 * u, 30 * u, 16 * u, 0.18);
+        for (let i = 0; i < 11; i++) {
+          const a = (i / 11) * TAU + 0.35;
+          const d = (i % 2 ? 22 : 11) * u;
           flake(
-            x + Math.cos(a) * d, y + Math.sin(a) * d * 0.92,
-            20 * u * (0.85 + E.hash(430 + i) * 0.3),
-            a + E.hash(450 + i) * 0.6, 420 + i * 11
+            x + Math.cos(a) * d, y + Math.sin(a) * d * 0.88,
+            21 * u * (0.85 + E.hash(430 + i) * 0.3),
+            a + E.hash(450 + i) * 0.6, 420 + i * 11, { turmeric: 0 }
           );
         }
         break;
       }
-      case 'water': {
-        /* a droplet: darker at the rim, bright in the belly, one sharp glint */
-        E.softShadow(x + 2 * u, y + 16 * u, 20 * u, 8 * u, 0.22);
-        const drop = E.roundedPoly([
-          [x, y - 26 * u], [x + 18 * u, y + 2 * u], [x + 12 * u, y + 18 * u],
-          [x, y + 24 * u], [x - 12 * u, y + 18 * u], [x - 18 * u, y + 2 * u],
-        ], 8 * u, 6);
-        E.poly(drop, { fill: null, ink: P.ink, lw: 2.2, seed: 490, smooth: true, amp: 0.6 });
+      case 'milk': {
+        /* Fresh pure milk in a mini glass tumbler / ceramic pitcher rim + splash drops */
+        E.softShadow(x + 3 * u, y + 12 * u, 28 * u, 16 * u, 0.20);
         c.save();
-        E._trace(c, E.roughen(drop, 490, 0.6), true, true);
-        c.clip();
-        const dg = c.createRadialGradient(x - 7 * u, y - 8 * u, 2 * u, x, y + 4 * u, 30 * u);
-        dg.addColorStop(0, 'rgba(255,255,255,0.92)');
-        dg.addColorStop(0.45, E.tint(P.water, 0.35));
-        dg.addColorStop(1, E.tint(P.water, -0.16));
-        c.fillStyle = dg;
-        c.fillRect(x - 22 * u, y - 30 * u, 44 * u, 58 * u);
+        /* Soft icy-slate glass rim framing pure white creamy milk */
+        c.fillStyle = '#BDD0D8';
+        c.beginPath();
+        c.arc(x, y + 2 * u, 27 * u, 0, TAU);
+        c.fill();
+        c.strokeStyle = 'rgba(92,126,142,0.52)';
+        c.lineWidth = 1.6 * u;
+        c.stroke();
+
+        const mg = c.createRadialGradient(x - 7 * u, y - 6 * u, 3 * u, x, y + 2 * u, 24 * u);
+        mg.addColorStop(0, '#FFFFFF');
+        mg.addColorStop(0.72, '#F7F5EE');
+        mg.addColorStop(1, '#E4E6E2');
+        c.fillStyle = mg;
+        c.beginPath();
+        c.arc(x, y + 2 * u, 23.5 * u, 0, TAU);
+        c.fill();
+
+        /* Crisp glass lip specular arc + milk surface sheen */
+        c.strokeStyle = 'rgba(255,255,255,0.95)';
+        c.lineWidth = 2.4 * u;
+        c.lineCap = 'round';
+        c.beginPath();
+        c.arc(x, y + 2 * u, 17 * u, -2.55, -0.85);
+        c.stroke();
+
+        /* Fresh milk splash droplets rising softly around glass */
+        for (const [dx, dy, dr] of [[-24, -18, 4.2], [23, -15, 3.6], [26, 12, 3.2]]) {
+          c.fillStyle = '#FFFFFF';
+          c.beginPath();
+          c.arc(x + dx * u, y + dy * u, dr * u, 0, TAU);
+          c.fill();
+          c.strokeStyle = 'rgba(130,158,170,0.48)';
+          c.lineWidth = 1.0 * u;
+          c.stroke();
+        }
         c.restore();
-        E.circle(x - 6 * u, y + 4 * u, 4.6 * u, {
-          fill: '#FFFFFF', ink: null, alpha: 0.8, seed: 491, amp: 0.3,
+        break;
+      }
+      case 'curd': {
+        /* Whipped velvety thick dahi (yogurt) mound on dark slate coaster ring */
+        E.softShadow(x + 3 * u, y + 12 * u, 30 * u, 15 * u, 0.24);
+        c.save();
+        c.fillStyle = 'rgba(128,112,92,0.30)';
+        c.beginPath();
+        c.ellipse(x, y + 6 * u, 30 * u, 19 * u, 0, 0, TAU);
+        c.fill();
+
+        const mound = [
+          [x - 27 * u, y + 6 * u], [x - 20 * u, y - 10 * u], [x - 4 * u, y - 20 * u],
+          [x + 14 * u, y - 14 * u], [x + 27 * u, y + 4 * u], [x + 16 * u, y + 18 * u],
+          [x - 16 * u, y + 18 * u],
+        ];
+        const cg = c.createRadialGradient(x - 6 * u, y - 10 * u, 4 * u, x, y + 2 * u, 30 * u);
+        cg.addColorStop(0, '#FFFFFF');
+        cg.addColorStop(0.58, '#F6F1E5');
+        cg.addColorStop(1, '#DDD3BF');
+        E._trace(c, mound, true, true);
+        c.fillStyle = cg;
+        c.fill();
+        c.strokeStyle = 'rgba(156,142,118,0.42)';
+        c.lineWidth = 1.3 * u;
+        c.stroke();
+
+        /* Glossy whipped swirl ridge across curd peak */
+        c.strokeStyle = 'rgba(198,184,158,0.45)';
+        c.lineWidth = 2.0 * u;
+        c.lineCap = 'round';
+        c.beginPath();
+        c.moveTo(x - 14 * u, y + 4 * u);
+        c.quadraticCurveTo(x - 2 * u, y - 12 * u, x + 13 * u, y - 2 * u);
+        c.stroke();
+        c.strokeStyle = 'rgba(255,255,255,0.88)';
+        c.lineWidth = 2.4 * u;
+        c.beginPath();
+        c.moveTo(x - 12 * u, y - 6 * u);
+        c.quadraticCurveTo(x, y - 15 * u, x + 10 * u, y - 7 * u);
+        c.stroke();
+        c.restore();
+        break;
+      }
+      case 'honey': {
+        /* Rich golden-amber translucent honey pool + warm amber honey droplet */
+        E.softShadow(x + 3 * u, y + 12 * u, 30 * u, 16 * u, 0.28);
+        c.save();
+        const halo = c.createRadialGradient(x, y + 4 * u, 6 * u, x, y + 4 * u, 32 * u);
+        halo.addColorStop(0, 'rgba(244,166,32,0.34)');
+        halo.addColorStop(1, 'rgba(244,166,32,0)');
+        c.fillStyle = halo;
+        c.beginPath();
+        c.arc(x, y + 4 * u, 32 * u, 0, TAU);
+        c.fill();
+
+        const hpool = E.roundedPoly([
+          [x - 27 * u, y + 8 * u], [x - 14 * u, y - 10 * u], [x + 12 * u, y - 12 * u],
+          [x + 27 * u, y + 5 * u], [x + 12 * u, y + 21 * u], [x - 15 * u, y + 20 * u],
+        ], 10 * u, 6);
+        const hg = c.createRadialGradient(x - 6 * u, y, 3 * u, x, y + 5 * u, 30 * u);
+        hg.addColorStop(0, '#FFD466');
+        hg.addColorStop(0.50, '#E88F16');
+        hg.addColorStop(1, '#9E4D04');
+        E._trace(c, hpool, true, true);
+        c.fillStyle = hg;
+        c.fill();
+        c.strokeStyle = 'rgba(122,56,4,0.48)';
+        c.lineWidth = 1.4 * u;
+        c.stroke();
+
+        /* Translucent amber drop curving into the pool */
+        c.beginPath();
+        c.moveTo(x + 4 * u, y - 28 * u);
+        c.bezierCurveTo(x + 15 * u, y - 14 * u, x + 14 * u, y - 2 * u, x + 2 * u, y + 2 * u);
+        c.bezierCurveTo(x - 10 * u, y - 2 * u, x - 9 * u, y - 14 * u, x + 4 * u, y - 28 * u);
+        const dg = c.createRadialGradient(x, y - 12 * u, 2 * u, x + 2 * u, y - 8 * u, 16 * u);
+        dg.addColorStop(0, '#FFE48C');
+        dg.addColorStop(0.55, '#EC961A');
+        dg.addColorStop(1, '#A65206');
+        c.fillStyle = dg;
+        c.fill();
+
+        c.fillStyle = 'rgba(255,250,224,0.78)';
+        c.beginPath();
+        c.ellipse(x - 9 * u, y + 4 * u, 7.5 * u, 3.8 * u, -0.4, 0, TAU);
+        c.fill();
+        c.restore();
+        break;
+      }
+      case 'mishri': {
+        /* Faceted translucent rock-sugar crystals (mishri) */
+        E.softShadow(x + 2 * u, y + 12 * u, 30 * u, 15 * u, 0.22);
+        c.save();
+        const crystals = [
+          [-15, 4, 14, 11, -0.3, '#FFFFFF', '#DFD7C8'],
+          [13, 6, 13, 10, 0.4, '#FCFBF8', '#D6CEBE'],
+          [-2, -9, 13, 11, 0.15, '#FFFFFF', '#E5DEC9'],
+          [1, 12, 11, 8, -0.1, '#F7F4EC', '#CEC4B0'],
+          [-19, -8, 9, 7, 0.6, '#FFFFFF', '#DCD4C4'],
+        ];
+        for (const [cx2, cy2, w, h, rot, c0, c1] of crystals) {
+          c.save();
+          c.translate(x + cx2 * u, y + cy2 * u);
+          c.rotate(rot);
+          const poly = [
+            [-w * u, -h * 0.3 * u], [-w * 0.3 * u, -h * u], [w * 0.7 * u, -h * 0.8 * u],
+            [w * u, h * 0.2 * u], [w * 0.3 * u, h * u], [-w * 0.8 * u, h * 0.7 * u],
+          ];
+          const cg = c.createLinearGradient(-w * u, -h * u, w * u, h * u);
+          cg.addColorStop(0, c0);
+          cg.addColorStop(0.6, '#EDE8DC');
+          cg.addColorStop(1, c1);
+          E._trace(c, poly, true, false);
+          c.fillStyle = cg;
+          c.fill();
+          c.strokeStyle = 'rgba(136,124,104,0.48)';
+          c.lineWidth = 1.2 * u;
+          c.stroke();
+          /* Internal crystalline facet gleam */
+          c.strokeStyle = 'rgba(255,255,255,0.85)';
+          c.lineWidth = 1.1 * u;
+          c.beginPath();
+          c.moveTo(-w * 0.3 * u, -h * 0.9 * u);
+          c.lineTo(0, 0);
+          c.lineTo(w * 0.85 * u, h * 0.15 * u);
+          c.stroke();
+          c.restore();
+        }
+        c.restore();
+        break;
+      }
+      case 'cardamom': {
+        /* Whole ribbed green cardamom pods (elaichi) + aromatic ground seeds */
+        E.softShadow(x + 3 * u, y + 12 * u, 30 * u, 16 * u, 0.24);
+        c.save();
+        const pods = [[-13, -6, -0.55, 1.0], [10, 6, 0.42, 0.92]];
+        for (const [px, py, rot, sc] of pods) {
+          c.save();
+          c.translate(x + px * u, y + py * u);
+          c.rotate(rot);
+          const pw = 18 * u * sc, ph = 10.5 * u * sc;
+          const pg = c.createLinearGradient(-pw, -ph, pw, ph);
+          pg.addColorStop(0, '#B6CE78');
+          pg.addColorStop(0.45, '#7BA044');
+          pg.addColorStop(1, '#4A6922');
+          c.beginPath();
+          c.ellipse(0, 0, pw, ph, 0, 0, TAU);
+          c.fillStyle = pg;
+          c.fill();
+          c.strokeStyle = 'rgba(48,68,20,0.52)';
+          c.lineWidth = 1.3 * u;
+          c.stroke();
+          /* Ribbed longitudinal ridges */
+          c.strokeStyle = 'rgba(222,238,168,0.48)';
+          c.lineWidth = 1.0 * u;
+          for (const ry of [-0.36, 0, 0.36]) {
+            c.beginPath();
+            c.moveTo(-pw * 0.78, ph * ry * 0.5);
+            c.quadraticCurveTo(0, ph * ry * 1.15, pw * 0.78, ph * ry * 0.5);
+            c.stroke();
+          }
+          c.restore();
+        }
+        /* Crushed dark cardamom seeds beside pods */
+        for (let i = 0; i < 9; i++) {
+          const a = E.hash(620 + i * 2.1) * TAU;
+          const d = Math.sqrt(E.hash(640 + i)) * 11 * u;
+          E.sphere3d(x + 14 * u + Math.cos(a) * d, y - 12 * u + Math.sin(a) * d * 0.75, 2.5 * u, {
+            fill: '#3A2718', gloss: true,
+          });
+        }
+        c.restore();
+        break;
+      }
+      case 'saffron': {
+        /* Crimson-scarlet kesar threads over a delicate golden-saffron halo */
+        E.softShadow(x + 2 * u, y + 11 * u, 28 * u, 14 * u, 0.16);
+        c.save();
+        const halo = c.createRadialGradient(x, y, 4 * u, x, y, 30 * u);
+        halo.addColorStop(0, 'rgba(242,174,34,0.34)');
+        halo.addColorStop(1, 'rgba(242,174,34,0)');
+        c.fillStyle = halo;
+        c.beginPath();
+        c.arc(x, y, 30 * u, 0, TAU);
+        c.fill();
+
+        const threads = [
+          [-22, 6, -4, -12, 20, -14],
+          [-18, -10, 2, -2, 24, 6],
+          [-14, 16, 4, 2, 22, -4],
+          [-24, -2, -2, 10, 18, 16],
+          [-8, -18, 6, -4, 16, 12],
+          [-16, 10, 0, -8, 25, -18],
+        ];
+        for (let i = 0; i < threads.length; i++) {
+          const [x0, y0, cx2, cy2, x1, y1] = threads[i];
+          c.beginPath();
+          c.moveTo(x + x0 * u, y + y0 * u);
+          c.quadraticCurveTo(x + cx2 * u, y + cy2 * u, x + x1 * u, y + y1 * u);
+          c.strokeStyle = i % 2 ? '#CE2616' : '#A4180C';
+          c.lineWidth = 2.6 * u;
+          c.lineCap = 'round';
+          c.stroke();
+          /* Bright scarlet-orange flared stigma tip */
+          c.fillStyle = '#E8431B';
+          c.beginPath();
+          c.arc(x + x1 * u, y + y1 * u, 2.2 * u, 0, TAU);
+          c.fill();
+        }
+        c.restore();
+        break;
+      }
+      case 'almonds': {
+        /* Sliced ivory almonds, bright green pistachio slivers & plump golden raisin */
+        E.softShadow(x + 3 * u, y + 12 * u, 30 * u, 16 * u, 0.24);
+        c.save();
+        /* Two plump almond slivers */
+        for (const [ax, ay, rot] of [[-12, -4, -0.45], [14, 7, 0.65]]) {
+          c.save();
+          c.translate(x + ax * u, y + ay * u);
+          c.rotate(rot);
+          const ag = c.createLinearGradient(-15 * u, -8 * u, 15 * u, 8 * u);
+          ag.addColorStop(0, '#FFF8E6');
+          ag.addColorStop(0.65, '#F2DCBA');
+          ag.addColorStop(1, '#BA7B3E');
+          c.beginPath();
+          c.moveTo(-17 * u, 0);
+          c.quadraticCurveTo(-2 * u, -12 * u, 17 * u, 0);
+          c.quadraticCurveTo(-2 * u, 12 * u, -17 * u, 0);
+          c.closePath();
+          c.fillStyle = ag;
+          c.fill();
+          c.strokeStyle = 'rgba(132,76,28,0.58)';
+          c.lineWidth = 1.6 * u;
+          c.stroke();
+          c.restore();
+        }
+        /* Vibrant green pistachio slivers */
+        for (const [px, py, rot] of [[11, -13, -0.3], [-14, 14, 0.4]]) {
+          c.save();
+          c.translate(x + px * u, y + py * u);
+          c.rotate(rot);
+          const pg = c.createLinearGradient(-10 * u, -5 * u, 10 * u, 5 * u);
+          pg.addColorStop(0, '#BCE67E');
+          pg.addColorStop(0.55, '#6EAD36');
+          pg.addColorStop(1, '#3C6B1B');
+          c.beginPath();
+          c.ellipse(0, 0, 10.5 * u, 5.5 * u, 0, 0, TAU);
+          c.fillStyle = pg;
+          c.fill();
+          c.restore();
+        }
+        /* Plump golden-amber raisin */
+        E.sphere3d(x - 1 * u, y + 12 * u, 8.2 * u, {
+          fill: '#C4751E', ry: 6.0 * u, rot: -0.25, gloss: true,
         });
+        c.restore();
+        break;
+      }
+      case 'tulsi': {
+        /* Sacred Tulsi (holy basil) sprig: paired serrated leaves + central manjari bud */
+        c.save();
+        c.translate(x, y);
+        c.rotate(-0.28);
+        E.softShadow(3 * u, 11 * u, 28 * u, 16 * u, 0.22);
+        c.strokeStyle = '#5D3C4E'; // authentic purple-green tulsi stem
+        c.lineWidth = 2.6 * u;
+        c.lineCap = 'round';
+        c.beginPath();
+        c.moveTo(-22 * u, 18 * u);
+        c.quadraticCurveTo(0, 0, 22 * u, -20 * u);
+        c.stroke();
+
+        const leaves = [
+          [-10, 6, -0.85, 22],
+          [-6, 12, 0.55, 22],
+          [4, -8, -0.75, 21],
+          [10, 0, 0.65, 21],
+          [20, -18, -0.15, 19],
+        ];
+        for (const [lx, ly, rot, ls] of leaves) {
+          c.save();
+          c.translate(lx * u, ly * u);
+          c.rotate(rot);
+          const s2 = ls * u;
+          const lpts = [
+            [-s2 * 0.45, 0], [-s2 * 0.22, -s2 * 0.26], [0, -s2 * 0.30],
+            [s2 * 0.24, -s2 * 0.22], [s2 * 0.48, 0],
+            [s2 * 0.24, s2 * 0.22], [0, s2 * 0.30], [-s2 * 0.22, s2 * 0.26],
+          ];
+          const lg = c.createLinearGradient(-s2 * 0.4, -s2 * 0.3, s2 * 0.4, s2 * 0.3);
+          lg.addColorStop(0, '#88CA58');
+          lg.addColorStop(0.55, '#46842C');
+          lg.addColorStop(1, '#234C18');
+          E._trace(c, lpts, true, true);
+          c.fillStyle = lg;
+          c.fill();
+          c.strokeStyle = 'rgba(20,46,12,0.42)';
+          c.lineWidth = 1.0 * u;
+          c.stroke();
+          /* Delicate midrib vein */
+          c.strokeStyle = 'rgba(218,244,186,0.48)';
+          c.lineWidth = 1.0 * u;
+          c.beginPath();
+          c.moveTo(-s2 * 0.32, 0);
+          c.lineTo(s2 * 0.36, 0);
+          c.stroke();
+          c.restore();
+        }
+        c.restore();
+        break;
+      }
+      case 'water': {
+        E.softShadow(x + 2 * u, y + 16 * u, 20 * u, 8 * u, 0.22);
+        c.save();
+        c.beginPath();
+        c.moveTo(x, y - 26 * u);
+        c.bezierCurveTo(x + 19 * u, y - 4 * u, x + 21 * u, y + 20 * u, x, y + 23 * u);
+        c.bezierCurveTo(x - 21 * u, y + 20 * u, x - 19 * u, y - 4 * u, x, y - 26 * u);
+        c.closePath();
+        const dg = c.createRadialGradient(x - 6 * u, y - 6 * u, 2 * u, x, y + 4 * u, 28 * u);
+        dg.addColorStop(0, 'rgba(255,255,255,0.95)');
+        dg.addColorStop(0.45, '#B6DCED');
+        dg.addColorStop(1, '#6CA9C6');
+        c.fillStyle = dg;
+        c.fill();
+        c.lineWidth = 1.6 * u;
+        c.strokeStyle = 'rgba(64,116,144,0.58)';
+        c.stroke();
+        c.fillStyle = 'rgba(255,255,255,0.85)';
+        c.beginPath();
+        c.ellipse(x - 6 * u, y + 4 * u, 4.2 * u, 6.2 * u, -0.35, 0, TAU);
+        c.fill();
+        c.restore();
         break;
       }
       default:
@@ -1695,7 +3231,7 @@
 
   /* ================================================================ utensils */
 
-  /** spoonTop — a spoon with the bowl at (x,y), handle toward angle `ang`. */
+  /** spoonTop — sculpted brushed-steel cooking spoon with tapered neck & concave bowl. */
   E.spoonTop = function (x, y, ang, len, s, o) {
     o = o || {};
     const c = E.ctx;
@@ -1703,473 +3239,1492 @@
     c.translate(x, y);
     c.rotate(ang);
 
-    /* the spoon casts a shadow onto the food below it */
-    E.softShadow(0.06 * s, 0.11 * s, 0.50 * s, 0.38 * s, 0.26);
+    /* Grounding shadow onto pan/food */
+    E.softShadow(0.08 * s, 0.14 * s, 0.56 * s, 0.36 * s, 0.28);
 
-    /* handle: a steel shaft with a lit edge */
-    E.stroke([[0, 0], [len, 0]], { color: P.ink, w: 0.20 * s, seed: 600, amp: 0.5 });
-    E.stroke([[0, 0], [len, 0]], { color: P.steel, w: 0.13 * s, seed: 600, amp: 0.5 });
-    E.stroke([[-0.01 * s, -0.035 * s], [len, -0.035 * s]], {
-      color: 'rgba(255,255,255,0.55)', w: 0.035 * s, seed: 603, amp: 0.3,
-    });
-
-    /* bowl */
-    E.circle(0, 0, 0.40 * s, {
-      ry: 0.30 * s, fill: P.steel, ink: P.ink, lw: 0.055 * s, seed: 601, amp: 0.5,
-    });
-    c.save();
+    /* Tapered brushed-steel handle */
+    const hg = c.createLinearGradient(0, -0.09 * s, 0, 0.09 * s);
+    hg.addColorStop(0, '#F2F6F8');
+    hg.addColorStop(0.45, '#C4CDD1');
+    hg.addColorStop(1, '#798287');
     c.beginPath();
-    c.ellipse(0, 0, 0.365 * s, 0.265 * s, 0, 0, TAU);
-    c.clip();
-    const g = c.createLinearGradient(-0.3 * s, -0.25 * s, 0.3 * s, 0.25 * s);
-    g.addColorStop(0, '#F6F9FA');
-    g.addColorStop(0.45, o.fill || '#CFD6D9');
-    g.addColorStop(1, '#8B9498');
-    c.fillStyle = g;
-    c.fillRect(-0.5 * s, -0.4 * s, 1.0 * s, 0.8 * s);
-    c.restore();
-    /* the shallow well in the middle */
-    E.circle(-0.04 * s, -0.03 * s, 0.24 * s, {
-      ry: 0.15 * s, fill: 'rgba(255,255,255,0.34)', ink: null, seed: 602, amp: 0.4,
-    });
+    c.moveTo(0.28 * s, -0.055 * s);
+    c.lineTo(len, -0.095 * s);
+    c.arc(len, 0, 0.095 * s, -Math.PI / 2, Math.PI / 2);
+    c.lineTo(0.28 * s, 0.055 * s);
+    c.closePath();
+    c.fillStyle = hg;
+    c.fill();
+    c.lineWidth = Math.max(1.8, 0.022 * s);
+    c.strokeStyle = 'rgba(36,40,44,0.72)';
+    c.stroke();
+
+    /* Spoon bowl */
+    const bg = c.createLinearGradient(-0.42 * s, -0.30 * s, 0.38 * s, 0.30 * s);
+    bg.addColorStop(0, '#FAFDFE');
+    bg.addColorStop(0.48, o.fill || '#CBD3D7');
+    bg.addColorStop(1, '#7C868B');
+    c.beginPath();
+    c.ellipse(0, 0, 0.42 * s, 0.29 * s, 0, 0, TAU);
+    c.fillStyle = bg;
+    c.fill();
+    c.lineWidth = Math.max(2.0, 0.028 * s);
+    c.strokeStyle = 'rgba(34,38,42,0.76)';
+    c.stroke();
+
+    /* Concave inner reflection */
+    const wg = c.createRadialGradient(0.08 * s, 0.06 * s, 0.04 * s, 0, 0, 0.34 * s);
+    wg.addColorStop(0, 'rgba(92,102,108,0.34)');
+    wg.addColorStop(0.75, 'rgba(255,255,255,0.22)');
+    wg.addColorStop(1, 'rgba(255,255,255,0.52)');
+    c.fillStyle = wg;
+    c.beginPath();
+    c.ellipse(0, 0, 0.33 * s, 0.21 * s, 0, 0, TAU);
+    c.fill();
+
+    /* Optional golden ghee/spice residue on spoon tip */
+    if (o.coat) {
+      c.fillStyle = E.rgba(o.coat, 0.55);
+      c.beginPath();
+      c.ellipse(-0.14 * s, 0, 0.24 * s, 0.17 * s, 0, 0, TAU);
+      c.fill();
+    }
     c.restore();
   };
 
-  /** spatulaTop — flat blade at (x,y), handle toward `ang`. */
+  /**
+   * woodSpatula — warm teak wooden cooking spatula / turner with bevelled edge,
+   * natural wood grain, and optional oil-darkened tip.
+   */
+  E.woodSpatula = function (x, y, ang, len, s, o) {
+    o = o || {};
+    const c = E.ctx;
+    c.save();
+    c.translate(x, y);
+    c.rotate(ang);
+
+    E.softShadow(0.10 * s, 0.16 * s, 0.72 * s, 0.42 * s, 0.28);
+
+    const wg = c.createLinearGradient(-0.5 * s, -0.35 * s, 0.5 * s, 0.35 * s);
+    wg.addColorStop(0, '#DFB47E');
+    wg.addColorStop(0.5, '#BE8B52');
+    wg.addColorStop(1, '#8D5D2E');
+
+    /* Sculpted spatula silhouette: wide paddle tapering cleanly to handle */
+    c.beginPath();
+    c.moveTo(-0.62 * s, -0.24 * s);
+    c.quadraticCurveTo(-0.70 * s, 0, -0.62 * s, 0.24 * s);
+    c.quadraticCurveTo(-0.15 * s, 0.30 * s, 0.26 * s, 0.11 * s);
+    c.lineTo(len, 0.08 * s);
+    c.arc(len, 0, 0.08 * s, Math.PI / 2, -Math.PI / 2, true);
+    c.lineTo(0.26 * s, -0.11 * s);
+    c.quadraticCurveTo(-0.15 * s, -0.30 * s, -0.62 * s, -0.24 * s);
+    c.closePath();
+    c.fillStyle = wg;
+    c.fill();
+    c.lineWidth = Math.max(1.8, 0.025 * s);
+    c.strokeStyle = 'rgba(62,36,14,0.72)';
+    c.stroke();
+
+    /* Wood grain fibers & bevel highlight */
+    c.save();
+    c.clip();
+    c.strokeStyle = 'rgba(102,60,24,0.24)';
+    c.lineWidth = 1.6;
+    for (const gy of [-0.14, -0.04, 0.06, 0.15]) {
+      c.beginPath();
+      c.moveTo(-0.66 * s, gy * s);
+      c.quadraticCurveTo(0.1 * s, (gy + 0.03) * s, len, gy * 0.4 * s);
+      c.stroke();
+    }
+    /* Lit bevel along front edge */
+    c.fillStyle = 'rgba(255,238,208,0.28)';
+    c.fillRect(-0.68 * s, -0.28 * s, 0.16 * s, 0.56 * s);
+
+    if (o.coat) {
+      c.fillStyle = E.rgba(o.coat, 0.45);
+      c.fillRect(-0.70 * s, -0.30 * s, 0.34 * s, 0.60 * s);
+    }
+    c.restore();
+    c.restore();
+  };
+
+  /** spatulaTop — matte silicone/steel flat spatula. */
   E.spatulaTop = function (x, y, ang, len, s, o) {
     o = o || {};
     const c = E.ctx;
     c.save();
     c.translate(x, y);
     c.rotate(ang);
-    E.stroke([[0.2 * s, 0], [len, 0]], { color: P.ink, w: 0.20 * s, seed: 610, amp: 0.5 });
-    E.stroke([[0.2 * s, 0], [len, 0]], { color: o.handle || P.ink, w: 0.13 * s, seed: 610, amp: 0.5 });
-    E.poly(E.rrPts(-0.62 * s, -0.30 * s, 1.05 * s, 0.60 * s, 0.16 * s), {
-      fill: o.fill || '#4A4A50', ink: P.ink, lw: 0.05 * s, seed: 611, smooth: true, amp: 0.6,
-    });
-    E.poly(E.rrPts(-0.52 * s, -0.20 * s, 0.80 * s, 0.16 * s, 0.07 * s), {
-      fill: 'rgba(255,255,255,0.16)', ink: null, seed: 612, smooth: true, amp: 0.4,
-    });
+    E.softShadow(0.08 * s, 0.14 * s, 0.60 * s, 0.36 * s, 0.24);
+    c.fillStyle = o.handle || '#2D2D32';
+    c.beginPath();
+    c.roundRect(0.2 * s, -0.075 * s, len - 0.2 * s, 0.15 * s, 0.07 * s);
+    c.fill();
+    c.strokeStyle = '#141418';
+    c.lineWidth = 2;
+    c.stroke();
+
+    const bg = c.createLinearGradient(-0.6 * s, -0.3 * s, 0.4 * s, 0.3 * s);
+    bg.addColorStop(0, '#62626B');
+    bg.addColorStop(0.5, o.fill || '#44444B');
+    bg.addColorStop(1, '#29292E');
+    c.fillStyle = bg;
+    c.beginPath();
+    c.roundRect(-0.62 * s, -0.30 * s, 1.02 * s, 0.60 * s, 0.14 * s);
+    c.fill();
+    c.strokeStyle = '#18181C';
+    c.lineWidth = 2.4;
+    c.stroke();
+    c.fillStyle = 'rgba(255,255,255,0.16)';
+    c.beginPath();
+    c.roundRect(-0.52 * s, -0.20 * s, 0.78 * s, 0.14 * s, 0.06 * s);
+    c.fill();
     c.restore();
   };
 
-  /** ladleTop — a deep round ladle at (x,y), handle toward `ang`. */
+  /** ladleTop — deep brushed-steel serving ladle. */
   E.ladleTop = function (x, y, ang, len, s, o) {
     o = o || {};
     const c = E.ctx;
     c.save();
     c.translate(x, y);
     c.rotate(ang);
-    E.stroke([[0.2 * s, 0], [len, 0]], { color: P.ink, w: 0.18 * s, seed: 620, amp: 0.5 });
-    E.stroke([[0.2 * s, 0], [len, 0]], { color: P.steel, w: 0.11 * s, seed: 620, amp: 0.5 });
-    E.circle(0, 0, 0.42 * s, {
-      fill: P.steel, ink: P.ink, lw: 0.06 * s, seed: 621, amp: 0.6,
-    });
-    E.circle(0, 0, 0.30 * s, {
-      fill: o.fill || '#9AA3A7', ink: null, seed: 622, amp: 0.5,
-    });
+    E.softShadow(0.08 * s, 0.14 * s, 0.50 * s, 0.46 * s, 0.26);
+    c.fillStyle = P.steel;
+    c.beginPath();
+    c.roundRect(0.2 * s, -0.06 * s, len - 0.2 * s, 0.12 * s, 0.06 * s);
+    c.fill();
+    c.strokeStyle = '#2A2E32';
+    c.lineWidth = 2;
+    c.stroke();
+
+    const lg = c.createRadialGradient(-0.14 * s, -0.14 * s, 0.04 * s, 0, 0, 0.44 * s);
+    lg.addColorStop(0, '#F4F7F9');
+    lg.addColorStop(0.55, '#BAC3C8');
+    lg.addColorStop(1, '#6E777C');
+    c.fillStyle = lg;
+    c.beginPath();
+    c.arc(0, 0, 0.43 * s, 0, TAU);
+    c.fill();
+    c.lineWidth = 2.6;
+    c.strokeStyle = '#282C30';
+    c.stroke();
+
+    const ig = c.createRadialGradient(0.1 * s, 0.1 * s, 0.05 * s, 0, 0, 0.32 * s);
+    ig.addColorStop(0, '#788187');
+    ig.addColorStop(1, o.fill || '#AEB7BC');
+    c.fillStyle = ig;
+    c.beginPath();
+    c.arc(0, 0, 0.31 * s, 0, TAU);
+    c.fill();
     c.restore();
   };
 
-  /** kettleTop — a small steel kettle, spout toward `ang`. */
+  /**
+   * kettleTop — studio stainless pouring kettle with tapered spout, hinged lid
+   * with dark knob, and ergonomic rear handle (so a hand can actually grip it!).
+   */
   E.kettleTop = function (x, y, ang, s, o) {
     o = o || {};
     const c = E.ctx;
     c.save();
     c.translate(x, y);
     c.rotate(ang);
-    E.stroke([[0.3 * s, 0], [1.05 * s, -0.18 * s]], {
-      color: P.ink, w: 0.20 * s, seed: 630, amp: 0.5,
-    });
-    E.stroke([[0.3 * s, 0], [1.05 * s, -0.18 * s]], {
-      color: P.steel, w: 0.12 * s, seed: 630, amp: 0.5,
-    });
-    E.circle(0, 0, 0.52 * s, { fill: P.steel, ink: P.ink, lw: 0.06 * s, seed: 631, amp: 0.7 });
-    E.circle(0, 0, 0.40 * s, { fill: '#B9C1C5', ink: null, seed: 632, amp: 0.6 });
-    E.circle(-0.12 * s, -0.08 * s, 0.16 * s, {
-      fill: 'rgba(255,255,255,0.5)', ink: null, seed: 633, amp: 0.4,
-    });
+
+    E.softShadow(0.08 * s, 0.18 * s, 0.76 * s, 0.68 * s, 0.38);
+
+    /* Rear ergonomic matte-black handle (toward -x, opposite the spout) */
+    c.fillStyle = '#26262B';
+    c.beginPath();
+    c.roundRect(-1.18 * s, -0.14 * s, 0.72 * s, 0.28 * s, 0.12 * s);
+    c.fill();
+    c.strokeStyle = '#121215';
+    c.lineWidth = 2.4;
+    c.stroke();
+    c.strokeStyle = 'rgba(255,255,255,0.16)';
+    c.lineWidth = 2.2;
+    c.beginPath();
+    c.moveTo(-1.08 * s, -0.06 * s);
+    c.lineTo(-0.56 * s, -0.06 * s);
+    c.stroke();
+
+    /* Tapered brushed-steel pouring spout (toward +x) */
+    const spG = c.createLinearGradient(0.3 * s, -0.16 * s, 0.3 * s, 0.16 * s);
+    spG.addColorStop(0, '#F4F8FA');
+    spG.addColorStop(0.5, '#BDC6CA');
+    spG.addColorStop(1, '#6C747A');
+    c.beginPath();
+    c.moveTo(0.36 * s, -0.15 * s);
+    c.quadraticCurveTo(0.75 * s, -0.11 * s, 1.08 * s, -0.06 * s);
+    c.lineTo(1.08 * s, 0.06 * s);
+    c.quadraticCurveTo(0.75 * s, 0.11 * s, 0.36 * s, 0.15 * s);
+    c.closePath();
+    c.fillStyle = spG;
+    c.fill();
+    c.lineWidth = 2.4;
+    c.strokeStyle = '#25292D';
+    c.stroke();
+
+    /* Cylindrical brushed-steel kettle body */
+    const bg = c.createRadialGradient(-0.22 * s, -0.22 * s, 0.06 * s, 0, 0, 0.64 * s);
+    bg.addColorStop(0, '#F8FBFC');
+    bg.addColorStop(0.45, '#CED6DA');
+    bg.addColorStop(0.85, '#8A9398');
+    bg.addColorStop(1, '#586065');
+    c.beginPath();
+    c.arc(0, 0, 0.58 * s, 0, TAU);
+    c.fillStyle = bg;
+    c.fill();
+    c.lineWidth = 3;
+    c.strokeStyle = '#23272A';
+    c.stroke();
+
+    /* Inset hinged lid */
+    c.beginPath();
+    c.arc(0, 0, 0.42 * s, 0, TAU);
+    c.strokeStyle = 'rgba(35,40,44,0.48)';
+    c.lineWidth = 2.2;
+    c.stroke();
+
+    /* Metallic lid specular highlight */
+    c.fillStyle = 'rgba(255,255,255,0.42)';
+    c.beginPath();
+    c.ellipse(-0.16 * s, -0.16 * s, 0.22 * s, 0.11 * s, -0.65, 0, TAU);
+    c.fill();
+
+    /* Dark lid knob */
+    E.softShadow(0.03 * s, 0.05 * s, 0.15 * s, 0.14 * s, 0.34);
+    E.sphere3d(0, 0, 0.13 * s, { fill: '#2B2B30', gloss: true });
     c.restore();
   };
 
   /* ================================================================== hands */
 
   /**
-   * handTop — a hand from above, wrist at (x, y), fingers toward -y before
-   * rotation. o.rot turns the whole hand (radians). o.flip mirrors it.
+   * handTop — anatomical, painterly top-down hand with sculpted forearm/wrist,
+   * Param Kisan rolled linen sleeve cuff, softly shaded skin (no harsh cartoon
+   * outlines), and natural pose-aware curved fingers:
+   *   pose: 'open' | 'grip' | 'cup' | 'pinch' | 'squeeze'
    */
   E.handTop = function (x, y, s, o) {
     o = o || {};
     const c = E.ctx;
-    const skin = o.skin || P.skin;
-    const skinDk = o.skinDk || P.skinDk;
-    const ink = o.ink || P.ink;
-    const lw = o.lw == null ? 3 : o.lw;
+    const skin = o.skin || '#D99E74';
+    const skinHi = E.tint(skin, 0.32);
+    const skinMid = skin;
+    const skinWarm = E.mixHex(skin, '#C47B52', 0.45);
+    const skinDk = o.skinDk || '#A3653E';
+    const edgeInk = o.ink || 'rgba(84,46,24,0.28)';
+    const creaseCol = 'rgba(116,62,34,0.24)';
+    const pose = o.pose || 'open';
+    const sleeveCol = o.sleeve === false ? null : (o.sleeve || P.forest);
 
     c.save();
     c.translate(x, y);
     if (o.rot) c.rotate(o.rot);
     if (o.flip) c.scale(-1, 1);
 
-    /* the hand hovers over the pan: its shadow falls down and to the right */
-    E.softShadow(0.16 * s, 0.24 * s, 0.98 * s, 1.32 * s, 0.34);
+    /* Soft ambient drop shadow cast onto table/pan */
+    E.softShadow(0.16 * s, 0.24 * s, 0.78 * s, 1.25 * s, 0.26);
 
-    /* forearm, running off the edge of frame */
-    E.stroke([[0, 1.35 * s], [0, 0.10 * s]], {
-      color: ink, w: 0.50 * s, seed: 700, amp: 0.6,
-    });
-    E.stroke([[0, 1.35 * s], [0, 0.10 * s]], {
-      color: skin, w: 0.41 * s, seed: 700, amp: 0.6,
-    });
-    /* lit strip on one side of the arm, shadow on the other */
-    E.stroke([[-0.11 * s, 1.30 * s], [-0.11 * s, 0.16 * s]], {
-      color: E.tint(skin, 0.50, 0.55), w: 0.10 * s, seed: 701, amp: 0.5,
-    });
-    E.stroke([[0.12 * s, 1.30 * s], [0.12 * s, 0.18 * s]], {
-      color: skinDk, w: 0.09 * s, seed: 702, amp: 0.5, alpha: 0.50,
-    });
+    /* ---- Sculpted Anatomical Forearm & Wrist ---- */
+    const armG = c.createLinearGradient(-0.27 * s, 0.2 * s, 0.27 * s, 0.2 * s);
+    armG.addColorStop(0, skinHi);
+    armG.addColorStop(0.28, skinMid);
+    armG.addColorStop(0.72, skinWarm);
+    armG.addColorStop(1, skinDk);
 
-    /* fingers first, so the palm covers their roots */
-    const f = [
-      [-0.215, 0.40, 0.150],
-      [-0.072, 0.46, 0.152],
-      [0.072, 0.44, 0.150],
-      [0.212, 0.36, 0.140],
-    ];
-    for (let i = 0; i < f.length; i++) {
-      const [fx, len, w] = f[i];
-      const tipX = fx * s * (1 + 0.06 * (i - 1.5));
-      const tipY = -0.50 * s - len * s;
-      E.stroke([[fx * s, -0.50 * s], [tipX, tipY]], {
-        color: ink, w: w * s + 5, seed: 710 + i, amp: 0.5,
-      });
-      E.stroke([[fx * s, -0.50 * s], [tipX, tipY]], {
-        color: skin, w: w * s, seed: 710 + i, amp: 0.5,
-      });
-      /* the lit edge of the finger */
-      E.stroke([
-        [fx * s - w * s * 0.24, -0.52 * s],
-        [tipX - w * s * 0.24, tipY + w * s * 0.45],
-      ], {
-        color: E.tint(skin, 0.58, 0.55), w: w * s * 0.30, seed: 713 + i, amp: 0.4,
-      });
-      /* a nail at the tip */
-      c.save();
-      c.globalAlpha = 0.42;
-      c.fillStyle = E.tint(skin, 0.78);
+    c.beginPath();
+    c.moveTo(-0.185 * s, -0.04 * s);
+    c.bezierCurveTo(-0.17 * s, 0.14 * s, -0.225 * s, 0.44 * s, -0.265 * s, 0.85 * s);
+    c.lineTo(-0.29 * s, 1.55 * s);
+    c.lineTo(0.29 * s, 1.55 * s);
+    c.lineTo(0.265 * s, 0.85 * s);
+    c.bezierCurveTo(0.225 * s, 0.44 * s, 0.175 * s, 0.14 * s, 0.185 * s, -0.04 * s);
+    c.closePath();
+    c.fillStyle = armG;
+    c.fill();
+    c.lineWidth = Math.max(1.1, 0.012 * s);
+    c.strokeStyle = edgeInk;
+    c.stroke();
+
+    /* Subtle wrist bone (ulnar) highlight & tendon shading */
+    c.fillStyle = 'rgba(255,238,220,0.18)';
+    c.beginPath();
+    c.ellipse(-0.07 * s, 0.18 * s, 0.08 * s, 0.22 * s, 0.06, 0, TAU);
+    c.fill();
+
+    /* ---- Rolled Param Kisan Linen Sleeve Cuff ---- */
+    if (sleeveCol) {
+      const cuffY = 0.60 * s;
+      const sleeveLen = (o.sleeveLen == null ? 4.8 : o.sleeveLen) * s;
+
+      /* Cast shadow of cuff onto forearm skin (grounds sleeve in 3D) */
+      const shG = c.createLinearGradient(0, cuffY - 0.12 * s, 0, cuffY + 0.04 * s);
+      shG.addColorStop(0, 'rgba(58,28,12,0)');
+      shG.addColorStop(1, 'rgba(58,28,12,0.34)');
+      c.fillStyle = shG;
       c.beginPath();
-      c.ellipse(tipX, tipY + w * s * 0.46, w * s * 0.34, w * s * 0.26, 0, 0, TAU);
+      c.ellipse(0, cuffY - 0.01 * s, 0.28 * s, 0.09 * s, 0, 0, TAU);
       c.fill();
-      c.restore();
+
+      /* Main tapered sleeve */
+      const sg = c.createLinearGradient(-0.34 * s, cuffY, 0.34 * s, cuffY);
+      sg.addColorStop(0, E.tint(sleeveCol, 0.24));
+      sg.addColorStop(0.32, E.tint(sleeveCol, 0.06));
+      sg.addColorStop(0.70, sleeveCol);
+      sg.addColorStop(1, E.tint(sleeveCol, -0.36));
+
+      c.beginPath();
+      c.moveTo(-0.30 * s, cuffY + 0.04 * s);
+      c.bezierCurveTo(-0.32 * s, cuffY + 0.45 * s, -0.35 * s, cuffY + 1.2 * s, -0.37 * s, cuffY + sleeveLen);
+      c.lineTo(0.37 * s, cuffY + sleeveLen);
+      c.bezierCurveTo(0.35 * s, cuffY + 1.2 * s, 0.32 * s, cuffY + 0.45 * s, 0.30 * s, cuffY + 0.04 * s);
+      c.closePath();
+      c.fillStyle = sg;
+      c.fill();
+      c.lineWidth = Math.max(1.2, 0.013 * s);
+      c.strokeStyle = 'rgba(18,34,24,0.42)';
+      c.stroke();
+
+      /* Subtle woven fabric crease shadows */
+      c.strokeStyle = 'rgba(16,32,22,0.22)';
+      c.lineWidth = Math.max(1.1, 0.012 * s);
+      c.beginPath();
+      c.moveTo(-0.18 * s, cuffY + 0.28 * s);
+      c.quadraticCurveTo(0.02 * s, cuffY + 0.38 * s, 0.24 * s, cuffY + 0.32 * s);
+      c.moveTo(-0.22 * s, cuffY + 0.62 * s);
+      c.quadraticCurveTo(0.04 * s, cuffY + 0.56 * s, 0.26 * s, cuffY + 0.68 * s);
+      c.stroke();
+
+      /* Soft rolled cuff band with subtle highlight and cream stitch */
+      const cg = c.createLinearGradient(-0.33 * s, cuffY, 0.33 * s, cuffY);
+      cg.addColorStop(0, E.tint(sleeveCol, 0.30));
+      cg.addColorStop(0.45, E.tint(sleeveCol, 0.12));
+      cg.addColorStop(1, E.tint(sleeveCol, -0.28));
+      c.beginPath();
+      c.roundRect(-0.325 * s, cuffY - 0.02 * s, 0.65 * s, 0.21 * s, 0.08 * s);
+      c.fillStyle = cg;
+      c.fill();
+      c.strokeStyle = 'rgba(18,34,24,0.36)';
+      c.lineWidth = Math.max(1.1, 0.012 * s);
+      c.stroke();
+
+      /* Delicate cream top-stitching */
+      c.strokeStyle = 'rgba(241,236,226,0.32)';
+      c.lineWidth = 1.3;
+      c.setLineDash([4, 3]);
+      c.beginPath();
+      c.moveTo(-0.27 * s, cuffY + 0.13 * s);
+      c.lineTo(0.27 * s, cuffY + 0.13 * s);
+      c.stroke();
+      c.setLineDash([]);
     }
 
-    /* palm */
-    const palm = E.rrPts(-0.31 * s, -0.56 * s, 0.62 * s, 0.62 * s, 0.20 * s);
-    E.poly(palm, { fill: skin, ink, lw, seed: 720, smooth: true, amp: 0.6 });
+    /* ---- Helper: Tapered, Gently Curved Anatomical Finger ---- */
+    const drawCurvedFinger = (x0, y0, cx, cy, x1, y1, wBase, wTip, opts) => {
+      opts = opts || {};
+      const steps = 10;
+      const left = [], right = [];
+      for (let i = 0; i <= steps; i++) {
+        const u = i / steps;
+        const iu = 1 - u;
+        const px = iu * iu * x0 + 2 * iu * u * cx + u * u * x1;
+        const py = iu * iu * y0 + 2 * iu * u * cy + u * u * y1;
+        const tx = 2 * iu * (cx - x0) + 2 * u * (x1 - cx);
+        const ty = 2 * iu * (cy - y0) + 2 * u * (y1 - cy);
+        const tl = Math.hypot(tx, ty) || 1;
+        const nx = -ty / tl, ny = tx / tl;
+        /* Subtle anatomical taper with soft knuckle bulge near u=0.45 */
+        const bulge = Math.sin(u * Math.PI) * 0.04 * wBase;
+        const hw = (E.lerp(wBase, wTip, Math.pow(u, 0.85)) + bulge) * 0.5;
+        left.push([px + nx * hw, py + ny * hw]);
+        right.push([px - nx * hw, py - ny * hw]);
+      }
 
-    /* the palm is rounded, so light rolls across it */
-    c.save();
-    E._trace(c, E.roughen(palm, 720, 0.3), true, true);
-    c.clip();
-    const pg = c.createLinearGradient(-0.30 * s, -0.60 * s, 0.28 * s, 0.06 * s);
-    pg.addColorStop(0, 'rgba(255,255,255,0.32)');
-    pg.addColorStop(0.48, 'rgba(255,255,255,0.03)');
-    pg.addColorStop(1, 'rgba(118,58,18,0.28)');
-    c.fillStyle = pg;
-    c.fillRect(-0.42 * s, -0.72 * s, 0.90 * s, 0.92 * s);
-    /* knuckle creases */
-    for (let i = 0; i < 3; i++) {
-      E.stroke([
-        [-0.20 * s + i * 0.16 * s, -0.46 * s],
-        [-0.17 * s + i * 0.16 * s, -0.34 * s],
-      ], {
-        color: E.tint(skin, -0.50, 0.26), w: Math.max(1.5, 0.012 * s),
-        seed: 725 + i, alpha: 0.8,
+      const tipTx = x1 - cx, tipTy = y1 - cy;
+      const tipAng = Math.atan2(tipTy, tipTx);
+      const baseAng = Math.atan2(cy - y0, cx - x0);
+      const nxMid = -Math.sin(tipAng), nyMid = Math.cos(tipAng);
+      const midX = 0.25 * x0 + 0.5 * cx + 0.25 * x1;
+      const midY = 0.25 * y0 + 0.5 * cy + 0.25 * y1;
+
+      c.save();
+      /* Subtle contact shadow under finger */
+      if (opts.shadow !== false) {
+        c.beginPath();
+        c.moveTo(x0 + 0.02 * s, y0 + 0.03 * s);
+        c.quadraticCurveTo(cx + 0.02 * s, cy + 0.03 * s, x1 + 0.02 * s, y1 + 0.03 * s);
+        c.strokeStyle = 'rgba(54,26,10,0.18)';
+        c.lineWidth = wBase * 1.05;
+        c.lineCap = 'round';
+        c.stroke();
+      }
+
+      /* Closed tapered silhouette with rounded fingertip */
+      c.beginPath();
+      c.moveTo(left[0][0], left[0][1]);
+      for (let i = 1; i <= steps; i++) c.lineTo(left[i][0], left[i][1]);
+      c.arc(x1, y1, wTip * 0.5, tipAng + Math.PI / 2, tipAng - Math.PI / 2, true);
+      for (let i = steps; i >= 0; i--) c.lineTo(right[i][0], right[i][1]);
+      c.arc(x0, y0, wBase * 0.5, baseAng - Math.PI / 2, baseAng + Math.PI / 2, true);
+      c.closePath();
+
+      /* Cylindrical cross-lighting gradient */
+      const fg = c.createLinearGradient(
+        midX - nxMid * wBase * 0.55, midY - nyMid * wBase * 0.55,
+        midX + nxMid * wBase * 0.55, midY + nyMid * wBase * 0.55
+      );
+      fg.addColorStop(0, skinHi);
+      fg.addColorStop(0.38, skinMid);
+      fg.addColorStop(0.78, skinWarm);
+      fg.addColorStop(1, skinDk);
+      c.fillStyle = fg;
+      c.fill();
+
+      /* Soft edge definition along finger sides & tip (never harsh across base!) */
+      c.beginPath();
+      c.moveTo(left[1][0], left[1][1]);
+      for (let i = 2; i <= steps; i++) c.lineTo(left[i][0], left[i][1]);
+      c.arc(x1, y1, wTip * 0.5, tipAng + Math.PI / 2, tipAng - Math.PI / 2, true);
+      for (let i = steps; i >= 1; i--) c.lineTo(right[i][0], right[i][1]);
+      c.lineWidth = Math.max(1.0, 0.011 * s);
+      c.strokeStyle = edgeInk;
+      c.stroke();
+
+      /* Subtle joint crease */
+      if (opts.crease !== false) {
+        const jx = 0.25 * x0 + 0.5 * cx + 0.25 * x1;
+        const jy = 0.25 * y0 + 0.5 * cy + 0.25 * y1;
+        const cw = E.lerp(wBase, wTip, 0.5) * 0.28;
+        c.strokeStyle = creaseCol;
+        c.lineWidth = Math.max(0.9, 0.010 * s);
+        c.lineCap = 'round';
+        c.beginPath();
+        c.moveTo(jx - nxMid * cw, jy - nyMid * cw);
+        c.lineTo(jx + nxMid * cw, jy + nyMid * cw);
+        c.stroke();
+      }
+
+      /* Delicate, softly shaded natural fingernail */
+      if (opts.nail) {
+        c.save();
+        c.translate(x1 - Math.cos(tipAng) * wTip * 0.10, y1 - Math.sin(tipAng) * wTip * 0.10);
+        c.rotate(tipAng);
+        const ng = c.createLinearGradient(-wTip * 0.3, 0, wTip * 0.3, 0);
+        ng.addColorStop(0, 'rgba(246,214,196,0.42)');
+        ng.addColorStop(0.65, 'rgba(254,238,226,0.58)');
+        ng.addColorStop(1, 'rgba(255,248,242,0.72)');
+        c.fillStyle = ng;
+        c.beginPath();
+        c.ellipse(0, 0, wTip * 0.30, wTip * 0.27, 0, 0, TAU);
+        c.fill();
+        c.restore();
+      }
+      c.restore();
+    };
+
+    /* ---- Sculpted Back-of-Hand / Dorsum + Seamless Thumb Base ---- */
+    const drawPalmDorsum = () => {
+      const pg = c.createLinearGradient(-0.30 * s, -0.48 * s, 0.28 * s, 0.08 * s);
+      pg.addColorStop(0, skinHi);
+      pg.addColorStop(0.36, skinMid);
+      pg.addColorStop(0.76, skinWarm);
+      pg.addColorStop(1, skinDk);
+
+      c.beginPath();
+      c.moveTo(-0.185 * s, 0.02 * s);
+      /* Radial (thumb) side sweeps smoothly out */
+      c.bezierCurveTo(-0.27 * s, -0.08 * s, -0.31 * s, -0.26 * s, -0.265 * s, -0.45 * s);
+      /* Knuckle arch across MCP joints */
+      c.bezierCurveTo(-0.16 * s, -0.53 * s, 0.08 * s, -0.53 * s, 0.245 * s, -0.42 * s);
+      /* Ulnar (pinky) side curves softly back to wrist */
+      c.bezierCurveTo(0.285 * s, -0.28 * s, 0.26 * s, -0.09 * s, 0.185 * s, 0.02 * s);
+      c.closePath();
+      c.fillStyle = pg;
+      c.fill();
+
+      /* Soft directional highlight on back of hand */
+      const hg = c.createRadialGradient(-0.08 * s, -0.26 * s, 0.02 * s, -0.04 * s, -0.22 * s, 0.28 * s);
+      hg.addColorStop(0, 'rgba(255,242,226,0.26)');
+      hg.addColorStop(1, 'rgba(255,242,226,0)');
+      c.fillStyle = hg;
+      c.fill();
+
+      /* Subtle side contour stroke (leaves knuckle transition seamless!) */
+      c.beginPath();
+      c.moveTo(-0.185 * s, 0.02 * s);
+      c.bezierCurveTo(-0.27 * s, -0.08 * s, -0.31 * s, -0.26 * s, -0.265 * s, -0.45 * s);
+      c.moveTo(0.245 * s, -0.42 * s);
+      c.bezierCurveTo(0.285 * s, -0.28 * s, 0.26 * s, -0.09 * s, 0.185 * s, 0.02 * s);
+      c.lineWidth = Math.max(1.1, 0.012 * s);
+      c.strokeStyle = edgeInk;
+      c.stroke();
+
+      /* Soft metacarpal / knuckle ridge shading */
+      for (let i = 0; i < 4; i++) {
+        const kx = (-0.185 + i * 0.125) * s;
+        const ky = (-0.43 - (i === 1 || i === 2 ? 0.028 : 0)) * s;
+        const kg = c.createRadialGradient(kx - 0.01 * s, ky - 0.01 * s, 0.005 * s, kx, ky, 0.055 * s);
+        kg.addColorStop(0, 'rgba(255,242,226,0.28)');
+        kg.addColorStop(1, 'rgba(255,242,226,0)');
+        c.fillStyle = kg;
+        c.beginPath();
+        c.arc(kx, ky, 0.055 * s, 0, TAU);
+        c.fill();
+      }
+    };
+
+    /* ---- Pose-Aware Finger & Thumb Arrangement ---- */
+    if (pose === 'grip') {
+      /* Curled fingers gripping handle snugly, drawn behind dorsal knuckle ridge */
+      const fGrip = [
+        [-0.19, -0.43, -0.20, -0.56, -0.19, -0.66, 0.135, 0.118],
+        [-0.065, -0.46, -0.07, -0.60, -0.065, -0.71, 0.140, 0.122],
+        [0.065, -0.45, 0.07, -0.58, 0.065, -0.69, 0.136, 0.118],
+        [0.185, -0.40, 0.19, -0.52, 0.185, -0.62, 0.122, 0.105],
+      ];
+      for (const [x0, y0, cx, cy, x1, y1, wb, wt] of fGrip) {
+        drawCurvedFinger(x0 * s, y0 * s, cx * s, cy * s, x1 * s, y1 * s, wb * s, wt * s, { nail: false });
+      }
+      drawPalmDorsum();
+      /* Thumb wrapping naturally along radial side of handle */
+      drawCurvedFinger(-0.23 * s, -0.18 * s, -0.33 * s, -0.38 * s, -0.25 * s, -0.59 * s, 0.152 * s, 0.120 * s, {
+        nail: true, shadow: false,
+      });
+    } else if (pose === 'cup') {
+      /* Fingers curving snugly around the metallic rim of the katori */
+      drawCurvedFinger(-0.18 * s, -0.42 * s, -0.25 * s, -0.56 * s, -0.22 * s, -0.68 * s, 0.128 * s, 0.098 * s, { nail: true });
+      drawCurvedFinger(-0.06 * s, -0.45 * s, -0.07 * s, -0.59 * s, -0.05 * s, -0.70 * s, 0.132 * s, 0.102 * s, { nail: true });
+      drawCurvedFinger(0.06 * s, -0.44 * s, 0.09 * s, -0.58 * s, 0.08 * s, -0.68 * s, 0.128 * s, 0.098 * s, { nail: true });
+      drawCurvedFinger(0.17 * s, -0.39 * s, 0.24 * s, -0.51 * s, 0.22 * s, -0.61 * s, 0.116 * s, 0.090 * s, { nail: false });
+      drawPalmDorsum();
+      /* Thumb bracing cleanly along the lower-side rim, blended seamlessly into palm */
+      drawCurvedFinger(-0.22 * s, -0.15 * s, -0.34 * s, -0.32 * s, -0.31 * s, -0.52 * s, 0.144 * s, 0.112 * s, {
+        nail: true, shadow: false,
+      });
+      /* Soft thenar web blend so thumb emerges organically from palm */
+      const tw = c.createRadialGradient(-0.21 * s, -0.17 * s, 0.01 * s, -0.21 * s, -0.17 * s, 0.11 * s);
+      tw.addColorStop(0, skinMid);
+      tw.addColorStop(0.65, E.rgba(skinMid, 0.65));
+      tw.addColorStop(1, E.rgba(skinMid, 0));
+      c.fillStyle = tw;
+      c.beginPath();
+      c.arc(-0.21 * s, -0.17 * s, 0.11 * s, 0, TAU);
+      c.fill();
+    } else if (pose === 'pinch') {
+      /* Graceful culinary pinch: index & thumb curving inward toward each other; ring/pinky curled back */
+      const open = o.open || 0;
+      drawCurvedFinger(0.18 * s, -0.38 * s, 0.23 * s, -0.49 * s, 0.19 * s, -0.57 * s, 0.118 * s, 0.096 * s, { nail: false });
+      drawCurvedFinger(0.07 * s, -0.43 * s, 0.11 * s, -0.56 * s, 0.08 * s, -0.66 * s, 0.130 * s, 0.104 * s, { nail: false });
+      drawCurvedFinger(-0.05 * s, -0.45 * s, -0.04 * s, -0.63 * s, (-0.06 + open * 0.05) * s, -0.79 * s, 0.136 * s, 0.106 * s, { nail: true });
+      drawCurvedFinger(-0.18 * s, -0.42 * s, -0.20 * s, -0.62 * s, (-0.15 - open * 0.07) * s, -0.82 * s, 0.132 * s, 0.102 * s, { nail: true });
+      drawPalmDorsum();
+      /* Opposing thumb curving inward to pinch */
+      drawCurvedFinger(-0.23 * s, -0.18 * s, -0.33 * s, -0.44 * s, (-0.20 + open * 0.06) * s, -0.74 * s, 0.146 * s, 0.112 * s, {
+        nail: true, shadow: false,
+      });
+    } else if (pose === 'squeeze') {
+      /* Fingers arching tightly around the lemon dome */
+      const sq = o.squeeze || 0;
+      const pull = sq * 0.10;
+      drawCurvedFinger(-0.20 * s, -0.42 * s, (-0.31 + pull * 0.5) * s, -0.60 * s, (-0.26 + pull) * s, (-0.79 + pull) * s, 0.134 * s, 0.104 * s, { nail: true });
+      drawCurvedFinger(-0.065 * s, -0.46 * s, -0.08 * s, -0.65 * s, (-0.06 + pull * 0.3) * s, (-0.84 + pull) * s, 0.140 * s, 0.108 * s, { nail: true });
+      drawCurvedFinger(0.07 * s, -0.45 * s, 0.10 * s, -0.63 * s, (0.09 - pull * 0.3) * s, (-0.81 + pull) * s, 0.136 * s, 0.106 * s, { nail: true });
+      drawCurvedFinger(0.19 * s, -0.39 * s, (0.29 - pull * 0.5) * s, -0.55 * s, (0.25 - pull) * s, (-0.70 + pull) * s, 0.122 * s, 0.096 * s, { nail: true });
+      drawPalmDorsum();
+      drawCurvedFinger(-0.24 * s, -0.18 * s, -0.36 * s, -0.40 * s, (-0.30 + sq * 0.09) * s, (-0.64 + sq * 0.04) * s, 0.150 * s, 0.116 * s, {
+        nail: true, shadow: false,
+      });
+    } else {
+      /* Relaxed natural open hand */
+      drawCurvedFinger(-0.20 * s, -0.43 * s, -0.23 * s, -0.64 * s, -0.24 * s, -0.84 * s, 0.132 * s, 0.100 * s, { nail: true });
+      drawCurvedFinger(-0.065 * s, -0.46 * s, -0.07 * s, -0.70 * s, -0.07 * s, -0.92 * s, 0.138 * s, 0.104 * s, { nail: true });
+      drawCurvedFinger(0.07 * s, -0.45 * s, 0.08 * s, -0.68 * s, 0.09 * s, -0.88 * s, 0.134 * s, 0.102 * s, { nail: true });
+      drawCurvedFinger(0.195 * s, -0.40 * s, 0.23 * s, -0.59 * s, 0.25 * s, -0.76 * s, 0.120 * s, 0.092 * s, { nail: true });
+      drawPalmDorsum();
+      drawCurvedFinger(-0.24 * s, -0.18 * s, -0.37 * s, -0.38 * s, -0.38 * s, -0.60 * s, 0.148 * s, 0.114 * s, {
+        nail: true, shadow: false,
       });
     }
-    c.restore();
 
-    /* thumb, folded across */
-    const thumb = [[-0.28 * s, -0.30 * s], [-0.40 * s, -0.60 * s], [-0.34 * s, -0.78 * s]];
-    E.stroke(thumb, { color: ink, w: 0.17 * s + 5, seed: 730, smooth: true, amp: 0.5 });
-    E.stroke(thumb, { color: skin, w: 0.17 * s, seed: 730, smooth: true, amp: 0.5 });
-    E.stroke([
-      [-0.31 * s, -0.36 * s], [-0.42 * s, -0.62 * s], [-0.37 * s, -0.76 * s],
-    ], {
-      color: E.tint(skin, 0.55, 0.45), w: 0.055 * s, seed: 731, smooth: true, amp: 0.4,
+    c.restore();
+  };
+
+  /** handSpoon — hand gripping a brushed-steel spoon, blade stirring inside the pan. */
+  E.handSpoon = function (x, y, ang, s, o) {
+    o = o || {};
+    const reach = o.reach == null ? 2.15 : o.reach;
+    const bx = x + Math.cos(ang) * reach * s;
+    const by = y + Math.sin(ang) * reach * s;
+    E.spoonTop(bx, by, ang + Math.PI, reach * s - 0.35 * s, s, o);
+    E.handTop(x, y, s, { rot: ang + Math.PI / 2, skin: o.skin, pose: 'grip', sleeve: o.sleeve, sleeveLen: o.sleeveLen });
+  };
+
+  /** handSpatula — hand gripping a warm wooden cooking spatula deep in the pan. */
+  E.handSpatula = function (x, y, ang, s, o) {
+    o = o || {};
+    const reach = o.reach == null ? 2.25 : o.reach;
+    const bx = x + Math.cos(ang) * reach * s;
+    const by = y + Math.sin(ang) * reach * s;
+    E.woodSpatula(bx, by, ang + Math.PI, reach * s - 0.30 * s, s, o);
+    E.handTop(x, y, s, { rot: ang + Math.PI / 2, skin: o.skin, pose: 'grip', sleeve: o.sleeve, sleeveLen: o.sleeveLen });
+  };
+
+  /** handBowl — hand cupping a stainless steel katori tipped toward the pan. */
+  E.handBowl = function (x, y, ang, s, o) {
+    o = o || {};
+    const reach = o.reach == null ? 1.05 : o.reach;
+    const tip = o.tip || 0; // 0..1 forward tilt compression
+    const bx = x + Math.cos(ang) * reach * s;
+    const by = y + Math.sin(ang) * reach * s;
+    const r = (o.r == null ? 0.64 : o.r) * s;
+
+    const c = E.ctx;
+    c.save();
+    c.translate(bx, by);
+    c.rotate(ang);
+    /* Perspective foreshortening when tipped forward to pour! */
+    c.scale(1 - tip * 0.20, 1);
+    c.rotate(-ang);
+    E.bowlTop(0, 0, r, {
+      fill: o.bowlFill, contents: o.contents, texture: o.texture, seed: o.seed || 760,
     });
-
     c.restore();
+
+    E.handTop(x, y, s, { rot: ang + Math.PI / 2, skin: o.skin, pose: 'cup', sleeve: o.sleeve, sleeveLen: o.sleeveLen });
+  };
+
+  /** handKettle — hand gripping the rear handle of a steel pouring kettle. */
+  E.handKettle = function (x, y, ang, s, o) {
+    o = o || {};
+    const reach = o.reach == null ? 1.18 : o.reach;
+    const kx = x + Math.cos(ang) * reach * s;
+    const ky = y + Math.sin(ang) * reach * s;
+    E.kettleTop(kx, ky, ang, s * (o.kettleScale || 1.05), o);
+    E.handTop(x, y, s, { rot: ang + Math.PI / 2, skin: o.skin, pose: 'grip', sleeve: o.sleeve });
+  };
+
+  /** handPinch — thumb and fingers pinching & sprinkling herbs/spices/seeds. */
+  E.handPinch = function (x, y, ang, s, o) {
+    o = o || {};
+    const px = x + Math.cos(ang) * 0.92 * s;
+    const py = y + Math.sin(ang) * 0.92 * s;
+    if (o.contents) {
+      E.circle(px, py, 0.14 * s, {
+        fill: o.contents, ink: null, seed: 770, amp: 0.6,
+      });
+    }
+    E.handTop(x, y, s, {
+      rot: ang + Math.PI / 2, skin: o.skin, pose: 'pinch', open: o.open || 0, sleeve: o.sleeve,
+    });
   };
 
   /**
-   * handSpoon — the most used pose in a recipe: a hand holding a spoon, the
-   * blade down in the pan. (x,y) is the wrist; `ang` is the direction the arm
-   * arrives from, pointing at the pan.
+   * handLemon — hand actively squeezing a juicy lemon half over the pan!
+   * `o.squeeze` (0..1) physically compresses the lemon & curls the fingers.
    */
-  E.handSpoon = function (x, y, ang, s, o) {
-    o = o || {};
-    const reach = o.reach == null ? 1.85 : o.reach;
-    const bx = x + Math.cos(ang) * reach * s;
-    const by = y + Math.sin(ang) * reach * s;
-    E.spoonTop(bx, by, ang + Math.PI, reach * s - 0.55 * s, s, o);
-    E.handTop(x, y, s, { rot: ang + Math.PI / 2, skin: o.skin });
-  };
-
-  /** handBowl — a bowl at the fist, tipped toward the pan. */
-  E.handBowl = function (x, y, ang, s, o) {
-    o = o || {};
-    const reach = o.reach == null ? 1.15 : o.reach;
-    const bx = x + Math.cos(ang) * reach * s;
-    const by = y + Math.sin(ang) * reach * s;
-    const r = (o.r == null ? 0.62 : o.r) * s;
-
-    E.bowlTop(bx, by, r, { fill: o.bowlFill, seed: 760 });
-    if (o.contents) {
-      E.circle(bx, by + r * 0.04, r * 0.62, {
-        fill: o.contents, ink: null, seed: 761, amp: 1.0,
-      });
-      /* a heap, so the bowl reads as full */
-      E.circle(bx - r * 0.14, by - r * 0.10, r * 0.32, {
-        fill: o.contents, ink: null, alpha: 0.9, seed: 762, amp: 1.0,
-      });
-    }
-    E.handTop(x, y, s, { rot: ang + Math.PI / 2, skin: o.skin });
-  };
-
-  /** handPinch — thumb and finger, dropping a pinch of something. */
-  E.handPinch = function (x, y, ang, s, o) {
-    o = o || {};
-    const px = x + Math.cos(ang) * 1.55 * s;
-    const py = y + Math.sin(ang) * 1.55 * s;
-    E.handTop(x, y, s, { rot: ang + Math.PI / 2, skin: o.skin });
-    if (o.contents) {
-      E.circle(px, py, 0.13 * s, {
-        fill: o.contents, ink: null, seed: 770, amp: 0.7,
-      });
-    }
-  };
-
-  /** handLemon — a lemon half at the fist, squeezed over the pan. */
   E.handLemon = function (x, y, ang, s, o) {
     o = o || {};
-    const lx = x + Math.cos(ang) * 1.25 * s;
-    const ly = y + Math.sin(ang) * 1.25 * s;
+    const sq = E.clamp(o.squeeze || 0, 0, 1);
+    const lx = x + Math.cos(ang) * (1.06 - sq * 0.08) * s;
+    const ly = y + Math.sin(ang) * (1.06 - sq * 0.08) * s;
     const c = E.ctx;
+
     c.save();
     c.translate(lx, ly);
     c.rotate(ang + Math.PI / 2);
-    /* a lemon half, cut face up: rind, pith, segments, juice */
-    const LR = 0.62 * s;
-    c.save();
-    c.globalAlpha = 0.35;
-    c.fillStyle = 'rgba(30,20,6,0.6)';
-    c.beginPath();
-    c.ellipse(LR * 0.12, LR * 0.16, LR * 1.02, LR * 0.96, 0, 0, TAU);
-    c.fill();
-    c.restore();
+    /* Squash slightly along squeeze axis */
+    c.scale(1 - sq * 0.16, 1 + sq * 0.08);
 
-    const rindG = c.createRadialGradient(-LR * 0.3, -LR * 0.35, LR * 0.1, 0, 0, LR);
-    rindG.addColorStop(0, '#F7DF70');
-    rindG.addColorStop(0.7, '#E6C22E');
-    rindG.addColorStop(1, '#C79A18');
-    const ring = (rr) => {
-      const p = [];
-      for (let k = 0; k < 26; k++) {
-        const a = (k / 26) * TAU;
-        p.push([Math.cos(a) * rr, Math.sin(a) * rr]);
-      }
-      return p;
-    };
-    E._trace(c, ring(LR), true, true);
-    c.fillStyle = rindG;
+    const LR = 0.56 * s;
+    E.softShadow(LR * 0.12, LR * 0.22, LR * 1.05, LR * 0.92, 0.34);
+
+    /* Yellow lemon dome (squeezed cut-face down / slightly tilted so rind gleams!) */
+    const rg = c.createRadialGradient(-LR * 0.30, -LR * 0.34, LR * 0.08, 0, 0, LR);
+    rg.addColorStop(0, '#FFF199');
+    rg.addColorStop(0.55, '#EAC52E');
+    rg.addColorStop(1, '#BE8F14');
+    c.beginPath();
+    c.arc(0, 0, LR, 0, TAU);
+    c.fillStyle = rg;
     c.fill();
-    c.lineWidth = 2.6;
-    c.strokeStyle = 'rgba(110,80,10,0.8)';
+    c.lineWidth = 2.0;
+    c.strokeStyle = 'rgba(116,84,12,0.58)';
     c.stroke();
 
-    E.circle(0, 0, LR * 0.86, { fill: '#FFF8D8', ink: null, seed: 781, amp: 0.4 });
+    /* Subtle dimpled citrus peel pores */
+    for (let i = 0; i < 24; i++) {
+      const a = E.hash(790 + i * 2.1) * TAU;
+      const d = Math.sqrt(E.hash(820 + i)) * LR * 0.78;
+      c.fillStyle = 'rgba(164,122,12,0.22)';
+      c.beginPath();
+      c.arc(Math.cos(a) * d, Math.sin(a) * d, LR * 0.032, 0, TAU);
+      c.fill();
+    }
 
-    const pulpG = c.createRadialGradient(0, 0, LR * 0.05, 0, 0, LR * 0.78);
-    pulpG.addColorStop(0, '#FDF4AC');
-    pulpG.addColorStop(0.75, '#F7E176');
-    pulpG.addColorStop(1, '#E9CC4A');
-    c.save();
-    E._trace(c, ring(LR * 0.78), true, true);
-    c.fillStyle = pulpG;
+    /* Lemon tip nub + glossy specular highlight */
+    c.fillStyle = '#DFB624';
+    c.beginPath();
+    c.arc(0, 0, LR * 0.14, 0, TAU);
+    c.fill();
+    c.fillStyle = 'rgba(255,255,235,0.52)';
+    c.beginPath();
+    c.ellipse(-LR * 0.28, -LR * 0.32, LR * 0.28, LR * 0.14, -0.6, 0, TAU);
     c.fill();
     c.restore();
 
-    for (let i = 0; i < 6; i++) {
-      const a = (i / 6) * TAU + 0.2;
-      E.stroke([[0, 0], [Math.cos(a) * LR * 0.76, Math.sin(a) * LR * 0.76]], {
-        color: '#FFFCE4', w: 2.2, seed: 783 + i, alpha: 0.9,
-      });
-    }
-    for (let i = 0; i < 12; i++) {
-      const a = E.hash(790 + i) * TAU;
-      const d = Math.sqrt(E.hash(810 + i)) * LR * 0.68;
-      c.save();
-      c.globalAlpha = 0.4;
-      c.fillStyle = '#FFFDF0';
-      c.beginPath();
-      c.ellipse(Math.cos(a) * d, Math.sin(a) * d, LR * 0.045, LR * 0.035, 0, 0, TAU);
-      c.fill();
-      c.restore();
-    }
-    E.stroke([[-LR * 0.5, -LR * 0.55], [-LR * 0.2, -LR * 0.72], [LR * 0.1, -LR * 0.74]], {
-      color: 'rgba(255,255,255,0.5)', w: LR * 0.08, seed: 830, smooth: true, amp: 0.3,
+    /* Fingers gripping & compressing the lemon */
+    E.handTop(x, y, s, {
+      rot: ang + Math.PI / 2, skin: o.skin, pose: 'squeeze', squeeze: sq, sleeve: o.sleeve,
     });
-    c.restore();
-    E.handTop(x, y, s, { rot: ang + Math.PI / 2, skin: o.skin });
   };
 
   /* ================================================================ effects */
 
   /**
-   * steamTop — steam seen from above: soft puffs that swell and fade as they
-   * rise toward the camera. Cheap, deterministic, no blur filter.
+   * steamTop — lush, soft radial-gradient steam wisps rising and curling
+   * toward the camera (zero hard-edged circles!).
    */
   E.steamTop = function (x, y, r, t, o) {
     o = o || {};
-    const n = o.n || 7;
-    const seed = o.seed == null ? 850 : o.seed;
-    for (let i = 0; i < n; i++) {
-      const ph = E.frac(t * (o.speed || 0.42) + i / n);
-      const a = E.hash(seed + i * 2.7) * TAU;
-      const d = Math.sqrt(E.hash(seed + 40 + i * 1.3)) * r * 0.7;
-      const rr = r * (0.10 + ph * 0.26);
-      E.circle(x + Math.cos(a) * d + Math.sin(ph * 5 + i) * 8, y + Math.sin(a) * d - ph * r * 0.12, rr, {
-        fill: o.fill || 'rgba(255,255,255,0.55)',
-        ink: null,
-        alpha: (1 - ph) * (o.alpha == null ? 0.34 : o.alpha),
-        seed: seed + 60 + i,
-        amp: 1.0,
-      });
-    }
-  };
-
-  /**
-   * splutter — seeds jumping in hot fat. ph drives a little hop; the piece is
-   * only drawn while it is in the air, so it reads as a pop, not a jiggle.
-   */
-  E.splutter = function (x, y, r, t, o) {
-    o = o || {};
-    const n = o.n || 7;
-    const seed = o.seed == null ? 870 : o.seed;
-    for (let i = 0; i < n; i++) {
-      const ph = E.frac(t * (o.speed || 1.6) + i / n);
-      const a = E.hash(seed + i * 4.1) * TAU;
-      const d = Math.sqrt(E.hash(seed + 30 + i * 2.3)) * r * 0.7;
-      const hop = Math.sin(ph * Math.PI) * r * 0.16;
-      const px = x + Math.cos(a) * d;
-      const py = y + Math.sin(a) * d - hop;
-      E.circle(px, py, (o.size || 5) * (1 - ph * 0.3), {
-        fill: o.fill || '#7A4E28', ink: null, alpha: 1 - ph * 0.6,
-        seed: seed + 50 + i, amp: 0.3,
-      });
-      E.circle(px + 1, py + hop * 0.10 + 3, (o.size || 5) * 0.9, {
-        ry: 1.6, fill: 'rgba(0,0,0,0.16)', ink: null, alpha: 1 - ph, seed: seed + 70 + i, amp: 0.2,
-      });
-    }
-  };
-
-  /** pourStream — a thin stream from a source to the pan, with droplets. */
-  E.pourStream = function (x0, y0, x1, y1, k, o) {
-    o = o || {};
-    if (k <= 0.01) return;
-    const steps = 7;
-    const pts = [];
-    for (let i = 0; i <= steps; i++) {
-      const f = (i / steps) * k;
-      pts.push([
-        E.lerp(x0, x1, f) + Math.sin(f * 9) * (o.wave || 4),
-        E.lerp(y0, y1, f),
-      ]);
-    }
-    E.stroke(pts, {
-      color: o.ink || 'rgba(120,84,16,0.55)', w: (o.w || 10) + 5, seed: 890, smooth: true, amp: 0.5,
-    });
-    E.stroke(pts, {
-      color: o.col || P.ghee, w: o.w || 10, seed: 890, smooth: true, amp: 0.5,
-    });
-    /* a wet highlight down the middle of the stream, so it reads against the fat */
-    E.stroke(pts.map((p) => [p[0], p[1] - (o.w || 10) * 0.18]), {
-      color: 'rgba(255,252,226,0.70)', w: (o.w || 10) * 0.30, seed: 893, smooth: true, amp: 0.3,
-    });
-
-    /* where it lands: a splash ring and a couple of droplets */
-    const head = pts[pts.length - 1];
-    if (k > 0.75) {
-      const sp = (k - 0.75) / 0.25;
-      E.circle(head[0], head[1], (o.w || 10) * (0.5 + sp * 1.6), {
-        fill: null, ink: E.tint(o.col || P.ghee, -0.25, 0.55), lw: 2.5,
-        seed: 894, amp: 0.6, alpha: 1 - sp * 0.5,
-      });
-    }
-    for (let i = 0; i < 2; i++) {
-      E.circle(head[0] + (i - 0.5) * 10, head[1] + 8 + i * 6, (o.w || 10) * 0.30, {
-        fill: o.col || P.ghee, ink: 'rgba(120,84,16,0.35)', lw: 1,
-        alpha: 0.95, seed: 891 + i, amp: 0.4,
-      });
-    }
-  };
-
-  /* ===================================================================== UI */
-
-  /**
-   * stepBar — the label strip under the pan: a cream band, a bold step name,
-   * an amount in brown, and the step counter on the right.
-   * { label, amount, n, total, y, h, alpha, size }
-   */
-  E.stepBar = function (o) {
-    o = o || {};
     const c = E.ctx;
-    const y = o.y == null ? 1330 : o.y;
-    const h = o.h || 128;
-    const a = o.alpha == null ? 1 : o.alpha;
-    if (a <= 0.001) return;
+    const n = o.n || 10;
+    const seed = o.seed == null ? 850 : o.seed;
+    const speed = o.speed || 0.38;
+    const maxAlpha = o.alpha == null ? 0.32 : o.alpha;
+    if (maxAlpha <= 0.005) return;
 
     c.save();
-    c.globalAlpha = a;
+    for (let i = 0; i < n; i++) {
+      const ph = E.frac(t * (speed * (0.85 + E.hash(seed + i) * 0.35)) + i / n);
+      const a = E.hash(seed + i * 2.7) * TAU;
+      const d = Math.sqrt(E.hash(seed + 40 + i * 1.3)) * r * 0.62;
+      const sx = x + Math.cos(a) * d + Math.sin(ph * 4.5 + i * 1.7) * r * 0.14;
+      const sy = y + Math.sin(a) * d - ph * r * 0.36;
+      const rr = r * (0.14 + ph * 0.34);
+      /* Fade in smoothly then dissolve out */
+      const env = Math.sin(ph * Math.PI);
+      const al = env * maxAlpha;
 
-    /* band + hairline */
-    c.fillStyle = o.fill || 'rgba(247,243,233,0.90)';
-    c.fillRect(0, y, E.W, h);
-    c.fillStyle = 'rgba(27,25,21,0.85)';
-    c.fillRect(0, y, E.W, 3);
-    c.fillStyle = 'rgba(255,255,255,0.55)';
-    c.fillRect(0, y + h - 3, E.W, 3);
-
-    const size = o.size || 54;
-    const base = y + h / 2 + 2;
-
-    c.font = `800 ${size}px "Segoe UI", system-ui, -apple-system, Arial, sans-serif`;
-    c.textAlign = 'left';
-    c.textBaseline = 'middle';
-    c.fillStyle = o.ink || P.ink;
-    const label = String(o.label || '').toUpperCase();
-    c.fillText(label, 44, base);
-    const w = c.measureText(label).width;
-
-    if (o.amount) {
-      c.font = `700 ${Math.round(size * 0.78)}px "Segoe UI", system-ui, -apple-system, Arial, sans-serif`;
-      c.fillStyle = o.amountCol || '#94662F';
-      c.fillText(o.amount, 44 + w + 20, base + 2);
-    }
-
-    if (o.n && o.total) {
-      c.font = `800 ${Math.round(size * 0.62)}px "Segoe UI", system-ui, -apple-system, Arial, sans-serif`;
-      c.textAlign = 'right';
-      c.fillStyle = 'rgba(27,25,21,0.55)';
-      c.fillText(`${o.n}/${o.total}`, E.W - 40, base);
+      const sg = c.createRadialGradient(sx, sy, rr * 0.05, sx, sy, rr);
+      sg.addColorStop(0, `rgba(255,253,248,${al})`);
+      sg.addColorStop(0.50, `rgba(252,250,244,${al * 0.48})`);
+      sg.addColorStop(1, 'rgba(255,255,255,0)');
+      c.fillStyle = sg;
+      c.beginPath();
+      c.arc(sx, sy, rr, 0, TAU);
+      c.fill();
     }
     c.restore();
   };
 
   /**
-   * timerCard — the "SIMMER / 5 MINUTES" card that interrupts a recipe.
-   * k is the pop-in scale (use E.backOut(E.seg(...))).
+   * sizzle — vibrant hot-oil tempering sizzle! Tiny fizzy white-gold oil bubbles
+   * + expanding shimmer rings + energetic popping mustard seeds.
+   */
+  E.sizzle = function (x, y, r, t, o) {
+    o = o || {};
+    const c = E.ctx;
+    const n = o.n || 18;
+    const seed = o.seed == null ? 865 : o.seed;
+    const intensity = o.intensity == null ? 1 : o.intensity;
+    if (intensity <= 0.02) return;
+
+    c.save();
+    for (let i = 0; i < n; i++) {
+      const ph = E.frac(t * (1.8 + E.hash(seed + i) * 1.4) + i / n);
+      const a = E.hash(seed + i * 3.7) * TAU;
+      const d = Math.sqrt(E.hash(seed + 40 + i * 1.9)) * r * 0.82;
+      const sx = x + Math.cos(a) * d;
+      const sy = y + Math.sin(a) * d;
+
+      /* Shimmering fizz ring in hot ghee */
+      const rr = (3.5 + ph * 11) * (0.7 + E.hash(seed + 80 + i) * 0.6);
+      c.strokeStyle = `rgba(255,244,196,${(1 - ph) * 0.56 * intensity})`;
+      c.lineWidth = 1.6;
+      c.beginPath();
+      c.arc(sx, sy, rr, 0, TAU);
+      c.stroke();
+
+      /* Tiny sparkling oil micro-pearl */
+      if (ph < 0.55) {
+        c.fillStyle = `rgba(255,252,232,${(1 - ph / 0.55) * 0.72 * intensity})`;
+        c.beginPath();
+        c.arc(sx + Math.cos(a) * 4, sy + Math.sin(a) * 4, 2.2, 0, TAU);
+        c.fill();
+      }
+    }
+    c.restore();
+  };
+
+  /**
+   * splutter — mustard seeds & oil droplets popping lively in hot ghee, with
+   * bright pop rings and cast shadow showing real hop height!
+   */
+  E.splutter = function (x, y, r, t, o) {
+    o = o || {};
+    const c = E.ctx;
+    const n = o.n || 9;
+    const seed = o.seed == null ? 870 : o.seed;
+    const speed = o.speed || 1.9;
+    const sz = o.size || 4.2;
+
+    c.save();
+    for (let i = 0; i < n; i++) {
+      const ph = E.frac(t * speed + i / n);
+      const cycle = Math.floor(t * speed + i / n);
+      const a = E.hash(seed + i * 4.1 + cycle * 1.7) * TAU;
+      const d = Math.sqrt(E.hash(seed + 30 + i * 2.3 + cycle * 2.9)) * r * 0.75;
+      const hop = Math.sin(ph * Math.PI) * r * 0.18;
+      const driftX = (E.hash(seed + 90 + i + cycle) - 0.5) * 26 * ph;
+      const bx = x + Math.cos(a) * d + driftX;
+      const by = y + Math.sin(a) * d;
+
+      /* Expanding hot-oil pop ring on surface */
+      if (ph < 0.5) {
+        const rk = ph / 0.5;
+        c.strokeStyle = `rgba(255,242,188,${(1 - rk) * 0.58})`;
+        c.lineWidth = 1.6;
+        c.beginPath();
+        c.arc(x + Math.cos(a) * d, by, 4 + rk * 16, 0, TAU);
+        c.stroke();
+      }
+
+      /* Shadow on pan below hopping seed */
+      c.fillStyle = `rgba(28,16,6,${0.22 * (1 - ph * 0.5)})`;
+      c.beginPath();
+      c.ellipse(bx + 2, by + 3, sz * 0.9, sz * 0.45, 0, 0, TAU);
+      c.fill();
+
+      /* Hopping seed */
+      E.sphere3d(bx, by - hop, sz * (1 + hop / (r * 0.6)), {
+        fill: o.fill || '#5A3818', gloss: true,
+      });
+    }
+    c.restore();
+  };
+
+  /**
+   * pourStream — organic, tapered translucent liquid pour ribbon (wider at the
+   * pouring lip, smoothly narrowing as gravity accelerates it into the pan,
+   * with shimmering specular streaks and soft concentric ripples — never a rigid pipe).
+   */
+  E.pourStream = function (x0, y0, x1, y1, k, o) {
+    o = o || {};
+    if (k <= 0.01) return;
+    const c = E.ctx;
+    const t = o.t == null ? E.T : o.t;
+    const w = o.w || 12;
+    const col = o.col || P.ghee;
+    const taper = o.taper == null ? 1 : E.clamp(o.taper, 0, 1);
+    if (taper <= 0.02) return;
+
+    const steps = 18;
+    const pts = [];
+    const droopAmp = o.droop == null ? 8 : o.droop;
+    for (let i = 0; i <= steps; i++) {
+      const f = (i / steps) * k;
+      const sway = Math.sin(f * 11 - t * 15) * (o.wave || 2.0) * f;
+      const droop = Math.sin(f * Math.PI) * droopAmp;
+      pts.push([
+        E.lerp(x0, x1, f) + sway,
+        E.lerp(y0, y1, f) + droop,
+        f,
+      ]);
+    }
+
+    /* Build tapered liquid ribbon polygon: wide meniscus at lip, graceful
+       narrowing down the fall, gentle organic fluid ripple along edges */
+    const left = [], right = [];
+    for (let i = 0; i <= steps; i++) {
+      const p = pts[i];
+      const prev = pts[Math.max(0, i - 1)];
+      const next = pts[Math.min(steps, i + 1)];
+      const tx = next[0] - prev[0];
+      const ty = next[1] - prev[1];
+      const tl = Math.hypot(tx, ty) || 1;
+      const nx = -ty / tl, ny = tx / tl;
+      const u = i / steps;
+      const ripple = 1 + 0.09 * Math.sin(u * 15 - t * 20);
+      /* Wide at lip (0.85*w), narrows to slender stream (0.34*w), soft flare right at puddle */
+      const flare = (k > 0.75 && u > 0.85) ? (u - 0.85) * 2.2 * (k - 0.75) : 0;
+      const halfW = w * (0.76 * (1 - 0.56 * Math.pow(u, 0.72)) + flare) * taper * ripple * 0.55;
+      left.push([p[0] + nx * halfW, p[1] + ny * halfW]);
+      right.push([p[0] - nx * halfW, p[1] - ny * halfW]);
+    }
+
+    c.save();
+
+    /* Soft, translucent cast shadow on pan surface */
+    c.beginPath();
+    c.moveTo(left[0][0] + 4, left[0][1] + 9);
+    for (let i = 1; i <= steps; i++) c.lineTo(left[i][0] + 4, left[i][1] + 9);
+    for (let i = steps; i >= 0; i--) c.lineTo(right[i][0] + 4, right[i][1] + 9);
+    c.closePath();
+    c.fillStyle = 'rgba(28,16,6,0.14)';
+    c.fill();
+
+    /* Main translucent tapered liquid body (no dark cartoon outline!) */
+    c.beginPath();
+    c.moveTo(left[0][0], left[0][1]);
+    for (let i = 1; i <= steps; i++) c.lineTo(left[i][0], left[i][1]);
+    for (let i = steps; i >= 0; i--) c.lineTo(right[i][0], right[i][1]);
+    c.closePath();
+
+    const bodyG = c.createLinearGradient(x0, y0, x1, y1);
+    bodyG.addColorStop(0, E.tint(col, 0.14, 0.90));
+    bodyG.addColorStop(0.50, E.rgba(col, 0.82));
+    bodyG.addColorStop(1, E.tint(col, 0.22, 0.76));
+    c.fillStyle = bodyG;
+    c.fill();
+
+    /* Luminous translucent core along centerline */
+    c.lineCap = 'round';
+    c.lineJoin = 'round';
+    E._trace(c, pts.map((p) => [p[0], p[1] - 0.5]), false, true);
+    c.strokeStyle = E.tint(col, 0.45, 0.55);
+    c.lineWidth = Math.max(1.2, w * 0.24 * taper);
+    c.stroke();
+
+    /* Animated shimmering specular streaks flowing down the liquid */
+    for (let i = 0; i < 3; i++) {
+      const ph = E.frac(t * 2.8 + i * 0.33);
+      const u0 = ph * 0.78;
+      const u1 = Math.min(1, u0 + 0.18);
+      if (u0 >= k) continue;
+      const i0 = Math.min(steps, Math.floor((u0 / k) * steps));
+      const i1 = Math.min(steps, Math.ceil((Math.min(u1, k) / k) * steps));
+      if (i1 <= i0) continue;
+      c.beginPath();
+      for (let j = i0; j <= i1; j++) {
+        const px = pts[j][0] - 0.8;
+        const py = pts[j][1] - w * 0.10 * (1 - j / steps * 0.5);
+        if (j === i0) c.moveTo(px, py);
+        else c.lineTo(px, py);
+      }
+      c.strokeStyle = `rgba(255,254,242,${0.72 * Math.sin(ph * Math.PI) * taper})`;
+      c.lineWidth = Math.max(1.2, w * 0.14 * taper);
+      c.stroke();
+    }
+
+    /* Soft glossy landing collar & concentric splash ripples where liquid hits pan */
+    const head = pts[pts.length - 1];
+    if (k > 0.68) {
+      const hitA = E.seg(k, 0.68, 0.92) * taper;
+      const poolG = c.createRadialGradient(head[0], head[1], 1, head[0], head[1], w * 1.15);
+      poolG.addColorStop(0, E.tint(col, 0.40, 0.65 * hitA));
+      poolG.addColorStop(0.55, E.rgba(col, 0.32 * hitA));
+      poolG.addColorStop(1, E.rgba(col, 0));
+      c.fillStyle = poolG;
+      c.beginPath();
+      c.arc(head[0], head[1], w * 1.15, 0, TAU);
+      c.fill();
+
+      for (let rIdx = 0; rIdx < 2; rIdx++) {
+        const rp = E.frac(t * 2.3 + rIdx * 0.5);
+        const rad = w * (0.55 + rp * 2.4);
+        c.strokeStyle = E.tint(col, 0.42, (1 - rp) * 0.58 * hitA);
+        c.lineWidth = 2.0 * (1 - rp * 0.5);
+        c.beginPath();
+        c.arc(head[0], head[1], rad, 0, TAU);
+        c.stroke();
+      }
+      /* Tiny glossy micro-droplets */
+      for (let i = 0; i < 4; i++) {
+        const sp = E.frac(t * 3.0 + i * 0.27);
+        const ang = i * 1.65 + Math.floor(t * 3.0) * 0.9;
+        const dist = w * (0.65 + sp * 1.7);
+        c.fillStyle = E.tint(col, 0.22, (1 - sp) * 0.82 * hitA);
+        c.beginPath();
+        c.arc(
+          head[0] + Math.cos(ang) * dist,
+          head[1] + Math.sin(ang) * dist - Math.sin(sp * Math.PI) * 8,
+          w * 0.18 * (1 - sp * 0.45), 0, TAU
+        );
+        c.fill();
+      }
+    }
+    c.restore();
+  };
+
+  /**
+   * lemonSpritz — sparkling citrus juice droplets & fine spray bursting from
+   * the squeezed lemon into the pan!
+   */
+  E.lemonSpritz = function (x0, y0, x1, y1, t, k, o) {
+    o = o || {};
+    if (k <= 0.02) return;
+    const c = E.ctx;
+    const n = o.n || 16;
+    c.save();
+    for (let i = 0; i < n; i++) {
+      const ph = E.frac(t * 2.8 + i / n);
+      const spread = (E.hash(920 + i) - 0.5) * 90;
+      const spreadY = (E.hash(960 + i) - 0.5) * 75;
+      const f = E.easeOut(ph);
+      const px = E.lerp(x0, x1 + spread, f);
+      const py = E.lerp(y0, y1 + spreadY, f) - Math.sin(ph * Math.PI) * 28;
+      const al = Math.sin(ph * Math.PI) * 0.88 * k;
+      const rr = (2.4 + E.hash(990 + i) * 3.0) * (1 - ph * 0.35);
+
+      c.fillStyle = `rgba(255,244,148,${al})`;
+      c.beginPath();
+      c.ellipse(px, py, rr * 1.45, rr * 0.82, Math.atan2(y1 - y0 + spreadY, x1 - x0 + spread), 0, TAU);
+      c.fill();
+      c.fillStyle = `rgba(255,255,242,${al * 0.85})`;
+      c.beginPath();
+      c.arc(px - rr * 0.3, py - rr * 0.2, rr * 0.35, 0, TAU);
+      c.fill();
+    }
+    c.restore();
+  };
+
+  /**
+   * spiceRain — animated falling particle cascade from a hand/bowl at (x0, y0)
+   * into the pan at (x1, y1). Works for mustard, rava, turmeric, poha, onion,
+   * and fluttering coriander!
+   */
+  E.spiceRain = function (x0, y0, x1, y1, t, k, o) {
+    o = o || {};
+    if (k <= 0.02) return;
+    const c = E.ctx;
+    const kind = o.kind || 'rava';
+    const n = o.n || 28;
+    const seed = o.seed || 1500;
+    const speed = o.speed || 2.2;
+
+    c.save();
+    for (let i = 0; i < n; i++) {
+      const ph = E.frac(t * speed + i / n);
+      const f = Math.pow(ph, 1.35);
+      const sx = (E.hash(seed + i * 2.1) - 0.5) * (o.spread || 85) * f;
+      const sy = (E.hash(seed + 40 + i * 1.7) - 0.5) * (o.spread || 85) * f;
+      const px = E.lerp(x0, x1 + sx, f);
+      const py = E.lerp(y0, y1 + sy, f) - Math.sin(ph * Math.PI) * (o.arc || 18);
+      const al = Math.sin(ph * Math.PI) * k;
+      if (al <= 0.04) continue;
+
+      c.save();
+      c.globalAlpha = E.clamp(al * 1.25, 0, 1);
+      if (kind === 'turmeric') {
+        c.fillStyle = i % 2 ? '#F6C230' : '#DE9316';
+        c.beginPath();
+        c.arc(px, py, 2.5 + E.hash(seed + 80 + i) * 2.5, 0, TAU);
+        c.fill();
+      } else if (kind === 'coriander') {
+        c.translate(px, py);
+        c.rotate(ph * 5 + i);
+        c.fillStyle = i % 2 ? '#6DB344' : '#4A892B';
+        c.beginPath();
+        c.ellipse(0, 0, 8, 5, 0, 0, TAU);
+        c.fill();
+      } else if (kind === 'poha') {
+        flake(px, py, 16 + E.hash(seed + 90 + i) * 8, ph * 4 + i, seed + i * 11, { turmeric: 0 });
+      } else if (kind === 'onion') {
+        c.translate(px, py);
+        c.rotate(ph * 4 + i);
+        slice(13 + E.hash(seed + 90 + i) * 6, { cook: 0 });
+      } else if (kind === 'mustard') {
+        E.sphere3d(px, py, 3.6 + E.hash(seed + 80 + i) * 1.6, { fill: '#4A3018', gloss: true });
+      } else if (kind === 'urad') {
+        c.translate(px, py);
+        c.rotate(ph * 5 + i);
+        const sz = 3.2 + E.hash(seed + 80 + i) * 1.5;
+        c.fillStyle = i % 2 ? '#F4E5B8' : '#E5CE94';
+        c.beginPath();
+        c.ellipse(0, 0, sz * 1.15, sz * 0.82, 0, 0, TAU);
+        c.fill();
+      } else if (kind === 'cashew') {
+        drawCashew(px, py, 24 + E.hash(seed + 90 + i) * 8, ph * 4.5 + i * 1.3, 0.05);
+      } else if (kind === 'curryLeaf') {
+        c.translate(px, py);
+        c.rotate(ph * 4.5 + i * 1.7);
+        const ls = 14 + E.hash(seed + 90 + i) * 6;
+        c.fillStyle = i % 2 ? '#3F862C' : '#2E6A1E';
+        c.beginPath();
+        c.moveTo(-ls * 0.65, 0);
+        c.quadraticCurveTo(0, -ls * 0.48, ls * 0.72, 0);
+        c.quadraticCurveTo(0, ls * 0.48, -ls * 0.65, 0);
+        c.closePath();
+        c.fill();
+        c.strokeStyle = 'rgba(182,226,132,0.55)';
+        c.lineWidth = 1.1;
+        c.beginPath();
+        c.moveTo(-ls * 0.5, 0);
+        c.lineTo(ls * 0.55, 0);
+        c.stroke();
+      } else if (kind === 'curd') {
+        const sz = 7 + E.hash(seed + 80 + i) * 6;
+        c.fillStyle = i % 2 ? '#FFFFFF' : '#F4EFE2';
+        c.beginPath();
+        c.ellipse(px, py, sz * 1.15, sz * 0.85, ph * 3 + i, 0, TAU);
+        c.fill();
+      } else if (kind === 'mishri') {
+        const sz = 4.2 + E.hash(seed + 80 + i) * 3.0;
+        c.translate(px, py);
+        c.rotate(ph * 5 + i);
+        c.fillStyle = i % 2 ? 'rgba(255,255,255,0.92)' : 'rgba(235,228,214,0.88)';
+        c.strokeStyle = 'rgba(148,136,116,0.45)';
+        c.lineWidth = 0.8;
+        c.beginPath();
+        c.moveTo(-sz, -sz * 0.4);
+        c.lineTo(0, -sz * 0.9);
+        c.lineTo(sz, 0);
+        c.lineTo(sz * 0.2, sz * 0.85);
+        c.lineTo(-sz * 0.8, sz * 0.5);
+        c.closePath();
+        c.fill();
+        c.stroke();
+      } else if (kind === 'cardamom') {
+        const sz = 2.0 + E.hash(seed + 80 + i) * 2.2;
+        c.fillStyle = i % 4 === 0 ? '#4B321C' : i % 2 ? '#B2AA88' : '#8A8C64';
+        c.beginPath();
+        c.arc(px, py, sz, 0, TAU);
+        c.fill();
+      } else if (kind === 'saffron') {
+        c.translate(px, py);
+        c.rotate(ph * 4 + i * 1.2);
+        c.strokeStyle = i % 2 ? '#D92B18' : '#B21A0E';
+        c.lineWidth = 2.6;
+        c.lineCap = 'round';
+        c.beginPath();
+        c.moveTo(-10, -2);
+        c.quadraticCurveTo(0, 4, 11, -1);
+        c.stroke();
+      } else if (kind === 'dryfruits') {
+        c.translate(px, py);
+        c.rotate(ph * 4.5 + i * 1.4);
+        const mod = i % 3;
+        if (mod === 0) {
+          c.fillStyle = '#F6E8C8';
+          c.strokeStyle = 'rgba(154,96,38,0.48)';
+          c.lineWidth = 1.0;
+          c.beginPath();
+          c.ellipse(0, 0, 11, 5.5, 0, 0, TAU);
+          c.fill();
+          c.stroke();
+        } else if (mod === 1) {
+          c.fillStyle = '#75B842';
+          c.beginPath();
+          c.ellipse(0, 0, 7.5, 4.2, 0, 0, TAU);
+          c.fill();
+        } else {
+          c.fillStyle = '#C97B22';
+          c.beginPath();
+          c.ellipse(0, 0, 7.2, 5.2, 0, 0, TAU);
+          c.fill();
+        }
+      } else if (kind === 'tulsi') {
+        c.translate(px, py);
+        c.rotate(ph * 3.8 + i * 1.5);
+        const ls = 15 + E.hash(seed + 90 + i) * 5;
+        c.fillStyle = i % 2 ? '#4D9234' : '#367122';
+        c.beginPath();
+        c.ellipse(0, 0, ls * 0.65, ls * 0.42, 0, 0, TAU);
+        c.fill();
+        c.strokeStyle = 'rgba(218,244,186,0.52)';
+        c.lineWidth = 1.1;
+        c.beginPath();
+        c.moveTo(-ls * 0.45, 0);
+        c.lineTo(ls * 0.45, 0);
+        c.stroke();
+      } else {
+        /* rava semolina granules */
+        const s = 2.6 + E.hash(seed + 80 + i) * 2.4;
+        c.fillStyle = E.hash(seed + 110 + i) < 0.3 ? '#DCC08A' : '#F8EFDA';
+        c.beginPath();
+        c.ellipse(px, py, s, s * 0.72, ph * 6 + i, 0, TAU);
+        c.fill();
+      }
+      c.restore();
+    }
+    c.restore();
+  };
+
+  /* ===================================================================== UI */
+
+  /**
+   * cookingHeader — refined editorial brand badge (top-left) + centered dish
+   * title with subtle warm shadow and golden hairline accent.
+   */
+  E.cookingHeader = function (o) {
+    o = o || {};
+    const c = E.ctx;
+
+    /* Refined floating Param Kisan brand badge (top-left) */
+    const img = E.IMG && E.IMG.param_logo;
+    if (img && o.logo !== false) {
+      const h = 84, w = h * (img.naturalWidth / img.naturalHeight);
+      const x = 36, y = 34;
+      c.save();
+      c.shadowColor = 'rgba(20,10,3,0.32)';
+      c.shadowBlur = 14;
+      c.shadowOffsetY = 4;
+      c.fillStyle = 'rgba(250,247,239,0.95)';
+      c.beginPath();
+      c.roundRect(x - 10, y - 8, w + 20, h + 16, 16);
+      c.fill();
+      c.shadowColor = 'transparent';
+      c.strokeStyle = 'rgba(47,93,70,0.22)';
+      c.lineWidth = 2;
+      c.stroke();
+      c.drawImage(img, x, y, w, h);
+      c.restore();
+    }
+
+    /* Editorial dish title */
+    if (o.title && (o.titleAlpha == null || o.titleAlpha > 0.01)) {
+      const a = o.titleAlpha == null ? 1 : o.titleAlpha;
+      const dy = (1 - E.easeOut(a)) * 12;
+      c.save();
+      c.globalAlpha = a;
+      c.textAlign = 'center';
+      c.textBaseline = 'middle';
+
+      const cx = E.W / 2 + 24;
+      const cy = 78 + dy;
+
+      /* Subtle translucent cream title pill for crystal-clear legibility on dark teak */
+      c.font = `900 ${o.titleSize || 58}px ${FONT}`;
+      const tw = c.measureText(o.title).width;
+      const pw = tw + 64;
+      const ph = 74;
+
+      c.shadowColor = 'rgba(20,10,3,0.30)';
+      c.shadowBlur = 18;
+      c.shadowOffsetY = 5;
+      c.fillStyle = o.celebrate ? P.forest : 'rgba(250,247,239,0.94)';
+      c.beginPath();
+      c.roundRect(cx - pw / 2, cy - ph / 2, pw, ph, ph / 2);
+      c.fill();
+      c.shadowColor = 'transparent';
+
+      c.strokeStyle = o.celebrate ? 'rgba(224,190,116,0.75)' : 'rgba(201,162,74,0.55)';
+      c.lineWidth = 2.5;
+      c.stroke();
+
+      c.fillStyle = o.celebrate ? '#FAF6EB' : P.ink;
+      c.fillText(o.title, cx, cy + 2);
+      c.restore();
+    }
+  };
+
+  /**
+   * ingredientCard — unified, editorial animated recipe-card intro for cooking
+   * videos: dish title, prep metadata, staggered spring-in illustrated icons.
+   */
+  E.ingredientCard = function (t, o) {
+    o = o || {};
+    const c = E.ctx;
+    const dur = o.duration || 2.8;
+    const fadeIn = E.easeOut(E.seg(t, 0.15, 0.55));
+    const fadeOut = 1 - E.easeIn(E.seg(t, dur - 0.42, dur));
+    const card = fadeIn * fadeOut;
+    if (card <= 0.01) return;
+
+    const scale = 0.96 + 0.04 * fadeIn + (1 - fadeOut) * 0.04;
+    const list = o.list || [];
+    const cols = o.cols || 3;
+    const rows = Math.ceil(list.length / cols);
+
+    c.save();
+    c.globalAlpha = card;
+    c.translate(E.W / 2, E.H / 2 + 24);
+    c.scale(scale, scale);
+    c.translate(-E.W / 2, -(E.H / 2 + 24));
+
+    const cw = 920;
+    const ch = rows <= 3 ? 720 : 840;
+    const cx = (E.W - cw) / 2;
+    const cy = (E.H - ch) / 2 + 34;
+
+    /* Elevated warm-parchment card */
+    c.shadowColor = 'rgba(18,9,2,0.42)';
+    c.shadowBlur = 32;
+    c.shadowOffsetY = 12;
+    c.fillStyle = 'rgba(250,247,239,0.97)';
+    c.beginPath();
+    c.roundRect(cx, cy, cw, ch, 34);
+    c.fill();
+    c.shadowColor = 'transparent';
+
+    c.strokeStyle = 'rgba(201,162,74,0.45)';
+    c.lineWidth = 3;
+    c.stroke();
+
+    /* Subtle forest-green top accent ribbon */
+    c.fillStyle = P.forest;
+    c.beginPath();
+    c.roundRect(cx + cw / 2 - 110, cy + 28, 220, 34, 17);
+    c.fill();
+    c.fillStyle = '#FAF6EB';
+    c.font = `800 18px ${FONT}`;
+    c.textAlign = 'center';
+    c.textBaseline = 'middle';
+    c.fillText(o.badge || 'INGREDIENTS', cx + cw / 2, cy + 46);
+
+    c.font = `800 44px ${FONT}`;
+    c.fillStyle = P.ink;
+    c.fillText(o.heading || 'WHAT YOU NEED', cx + cw / 2, cy + 98);
+
+    c.font = `600 23px ${FONT}`;
+    c.fillStyle = '#8C6330';
+    c.fillText(o.sub || 'Serves 2 · 10 mins', cx + cw / 2, cy + 136);
+
+    /* Subtle hairline divider */
+    c.strokeStyle = 'rgba(201,162,74,0.34)';
+    c.lineWidth = 2;
+    c.beginPath();
+    c.moveTo(cx + 70, cy + 164);
+    c.lineTo(cx + cw - 70, cy + 164);
+    c.stroke();
+
+    /* Grid of illustrated ingredients */
+    const gridTop = cy + 236;
+    const rowH = rows <= 3 ? 168 : 162;
+    const colW = (cw - 120) / cols;
+
+    list.forEach(([kind, name, qty], i) => {
+      const col = i % cols;
+      const row = Math.floor(i / cols);
+      const ix = cx + 60 + colW * (col + 0.5);
+      const iy = gridTop + row * rowH;
+      const pop = E.backOut(E.seg(t, 0.30 + i * 0.045, 0.62 + i * 0.045));
+      if (pop <= 0.02) return;
+
+      c.save();
+      c.globalAlpha = card * E.clamp(pop, 0, 1);
+
+      /* Soft circular spotlight pad behind each ingredient */
+      c.fillStyle = 'rgba(235,227,210,0.48)';
+      c.beginPath();
+      c.arc(ix, iy - 4, 48 * Math.min(1, pop), 0, TAU);
+      c.fill();
+
+      E.ingredient(kind, ix, iy - 4, 92 * Math.max(0.2, pop));
+
+      c.textAlign = 'center';
+      c.textBaseline = 'middle';
+      c.font = `800 22px ${FONT}`;
+      c.fillStyle = P.ink;
+      c.fillText(name, ix, iy + 64);
+
+      c.font = `600 20px ${FONT}`;
+      c.fillStyle = '#8C6330';
+      c.fillText(qty, ix, iy + 88);
+      c.restore();
+    });
+
+    c.restore();
+  };
+
+  /**
+   * stepBar — elevated floating parchment step dock with Param Kisan green
+   * badge, smooth progress bar fill, and clean typographic hierarchy.
+   */
+  E.stepBar = function (o) {
+    o = o || {};
+    const c = E.ctx;
+    const y = o.y == null ? 920 : o.y;
+    const h = o.h || 116;
+    const a = o.alpha == null ? 1 : o.alpha;
+    if (a <= 0.001) return;
+
+    const padX = 36;
+    const w = E.W - padX * 2;
+    const prog = o.progress == null
+      ? (o.n && o.total ? o.n / o.total : 0)
+      : E.clamp(o.progress, 0, 1);
+
+    c.save();
+    c.globalAlpha = a;
+
+    /* Floating card with soft warm drop shadow */
+    c.shadowColor = 'rgba(18,9,2,0.34)';
+    c.shadowBlur = 22;
+    c.shadowOffsetY = 8;
+    c.fillStyle = o.fill || 'rgba(250,247,239,0.95)';
+    c.beginPath();
+    c.roundRect(padX, y, w, h, 24);
+    c.fill();
+    c.shadowColor = 'transparent';
+
+    c.strokeStyle = 'rgba(201,162,74,0.42)';
+    c.lineWidth = 2;
+    c.stroke();
+
+    /* Smooth animated progress bar along bottom inside edge */
+    c.save();
+    c.beginPath();
+    c.roundRect(padX, y, w, h, 24);
+    c.clip();
+    c.fillStyle = 'rgba(47,93,70,0.14)';
+    c.fillRect(padX, y + h - 8, w, 8);
+    c.fillStyle = P.forest;
+    c.fillRect(padX, y + h - 8, w * prog, 8);
+    c.restore();
+
+    const midY = y + (h - 6) / 2;
+
+    /* Step number pill badge */
+    let textX = padX + 26;
+    if (o.n && o.total) {
+      const badgeW = 86;
+      const badgeH = 44;
+      c.fillStyle = P.forest;
+      c.beginPath();
+      c.roundRect(textX, midY - badgeH / 2, badgeW, badgeH, 22);
+      c.fill();
+      c.fillStyle = '#FAF6EB';
+      c.font = `800 22px ${FONT}`;
+      c.textAlign = 'center';
+      c.textBaseline = 'middle';
+      c.fillText(`${o.n} / ${o.total}`, textX + badgeW / 2, midY + 1);
+      textX += badgeW + 24;
+    }
+
+    /* Bold step verb */
+    const size = o.size || 46;
+    c.font = `800 ${size}px ${FONT}`;
+    c.textAlign = 'left';
+    c.textBaseline = 'middle';
+    c.fillStyle = o.ink || P.ink;
+    const label = String(o.label || '').toUpperCase();
+    c.fillText(label, textX, midY + 1);
+    const lw = c.measureText(label).width;
+
+    /* Warm golden-brown ingredient amount */
+    if (o.amount) {
+      c.fillStyle = 'rgba(201,162,74,0.65)';
+      c.beginPath();
+      c.arc(textX + lw + 20, midY + 1, 4.5, 0, TAU);
+      c.fill();
+
+      c.font = `700 ${Math.round(size * 0.72)}px ${FONT}`;
+      c.fillStyle = o.amountCol || '#8F622B';
+      c.fillText(o.amount, textX + lw + 38, midY + 2);
+    }
+
+    /* Step progress dots on the right */
+    if (o.n && o.total) {
+      const dotR = 5.5;
+      const gap = 18;
+      const startX = padX + w - 28 - (o.total - 1) * gap;
+      for (let i = 0; i < o.total; i++) {
+        c.fillStyle = i < o.n ? P.forest : 'rgba(47,93,70,0.22)';
+        c.beginPath();
+        c.arc(startX + i * gap, midY, i === o.n - 1 ? dotR * 1.25 : dotR, 0, TAU);
+        c.fill();
+      }
+    }
+
+    c.restore();
+  };
+
+  /**
+   * timerCard — crisp floating simmer/cook timer pill card.
    */
   E.timerCard = function (k, o) {
     o = o || {};
@@ -2177,31 +4732,34 @@
     const c = E.ctx;
     const cx = o.x == null ? E.W / 2 : o.x;
     const cy = o.y == null ? 900 : o.y;
-    const w = (o.w || 560) * k;
-    const h = (o.h || 300) * k;
+    const w = (o.w || 520) * k;
+    const h = (o.h || 240) * k;
 
     c.save();
     c.translate(cx, cy);
     c.rotate(o.rot || 0);
 
-    c.shadowColor = 'rgba(30,20,10,0.35)';
-    c.shadowBlur = 26;
-    c.shadowOffsetY = 10;
-    E.rr(-w / 2, -h / 2, w, h, 26, { fill: '#FFFFFF', ink: null, seed: 950 });
+    c.shadowColor = 'rgba(20,10,3,0.38)';
+    c.shadowBlur = 28;
+    c.shadowOffsetY = 12;
+    c.fillStyle = '#FAF7EF';
+    c.beginPath();
+    c.roundRect(-w / 2, -h / 2, w, h, 28);
+    c.fill();
     c.shadowColor = 'transparent';
 
-    E.rr(-w / 2, -h / 2, w, h, 26, {
-      fill: null, ink: 'rgba(27,25,21,0.18)', lw: 3, seed: 951,
-    });
+    c.strokeStyle = 'rgba(201,162,74,0.52)';
+    c.lineWidth = 3;
+    c.stroke();
 
     c.textAlign = 'center';
     c.textBaseline = 'middle';
-    c.fillStyle = P.ink;
-    c.font = `800 ${Math.round(52 * k)}px "Segoe UI", system-ui, -apple-system, Arial, sans-serif`;
-    c.fillText(String(o.big || 'SIMMER').toUpperCase(), 0, -h * 0.10);
-    c.fillStyle = '#94662F';
-    c.font = `700 ${Math.round(44 * k)}px "Segoe UI", system-ui, -apple-system, Arial, sans-serif`;
-    c.fillText(String(o.small || '5 MINUTES').toUpperCase(), 0, h * 0.20);
+    c.fillStyle = P.forest;
+    c.font = `900 ${Math.round(48 * k)}px ${FONT}`;
+    c.fillText(String(o.big || 'SIMMER').toUpperCase(), 0, -24 * k);
+    c.fillStyle = '#8F622B';
+    c.font = `700 ${Math.round(32 * k)}px ${FONT}`;
+    c.fillText(String(o.small || '5 MINUTES').toUpperCase(), 0, 34 * k);
     c.restore();
   };
 })();
