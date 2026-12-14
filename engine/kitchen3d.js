@@ -1122,90 +1122,325 @@
    * Local coords when entering from right (yaw = -Math.PI):
    *   +X : wrist -> knuckles (toward vessel)
    *   +Y : dorsal back-of-hand (facing up)
-   *   +Z : radial / THUMB & INDEX side (upper side on screen)
-   *   -Z : ulnar / PINKY side (lower side on screen)
+  /**
+   * Procedural realistic human skin textures (diffuse + normal + roughness)
+   * with authentic warm Indian kitchen skin tone, subtle dermal pore grain,
+   * capillary/melanin mottling, and fine transverse joint creases.
+   */
+  function createSkinTextures() {
+    const W = 512, H = 512;
+    const { c: diffC, g: d } = makeHiCanvas(W, H, 1024);
+    const { c: bumpC, g: b } = makeHiCanvas(W, H, 1024);
+    const { c: roughC, g: r } = makeHiCanvas(W, H, 1024);
+
+    /* Base neutral-warm dermal tone (modulated further by anatomical vertex colors) */
+    d.fillStyle = '#CF956C';
+    d.fillRect(0, 0, W, H);
+    b.fillStyle = '#808080';
+    b.fillRect(0, 0, W, H);
+    r.fillStyle = '#A8A8A8';
+    r.fillRect(0, 0, W, H);
+
+    /* Soft large-scale organic subcutaneous melanin & capillary mottling */
+    for (let i = 0; i < 95; i++) {
+      const x = hash(i * 5.7 + 11) * W;
+      const y = hash(i * 8.3 + 29) * H;
+      const rad = 22 + hash(i * 3.1 + 7) * 58;
+      const warm = i % 3 === 0;
+      const cool = i % 3 === 1;
+      const col = warm ? 'rgba(196,104,76,0.065)' : cool ? 'rgba(138,94,68,0.055)' : 'rgba(232,182,142,0.060)';
+      const rg = d.createRadialGradient(x, y, 0, x, y, rad);
+      rg.addColorStop(0, col);
+      rg.addColorStop(1, 'rgba(0,0,0,0)');
+      d.fillStyle = rg;
+      d.beginPath();
+      d.arc(x, y, rad, 0, TAU);
+      d.fill();
+    }
+
+    /* Fine skin micro-creases & dermal Langer lines along V (transverse across joints/wrist) */
+    d.lineCap = 'round';
+    b.lineCap = 'round';
+    for (let i = 0; i < 64; i++) {
+      const x0 = hash(i * 4.3 + 3) * W;
+      const y0 = hash(i * 7.9 + 19) * H;
+      const span = 28 + hash(i * 2.7 + 5) * 68;
+      d.strokeStyle = 'rgba(122,68,46,0.08)';
+      d.lineWidth = 0.9 + hash(i * 6.1) * 1.1;
+      d.beginPath();
+      d.moveTo(x0, y0);
+      d.quadraticCurveTo(x0 + (hash(i * 9.1) - 0.5) * 10, y0 + span * 0.5, x0 + (hash(i * 3.3) - 0.5) * 8, y0 + span);
+      d.stroke();
+
+      b.strokeStyle = 'rgba(104,104,104,0.34)';
+      b.lineWidth = 1.4;
+      b.beginPath();
+      b.moveTo(x0, y0);
+      b.quadraticCurveTo(x0 + (hash(i * 9.1) - 0.5) * 10, y0 + span * 0.5, x0 + (hash(i * 3.3) - 0.5) * 8, y0 + span);
+      b.stroke();
+    }
+
+    /* Subtle natural skin pore & micro-grain relief (batched into light/dark passes) */
+    for (const dark of [true, false]) {
+      d.fillStyle = dark ? 'rgba(116,66,44,0.085)' : 'rgba(242,202,168,0.065)';
+      b.fillStyle = dark ? 'rgba(98,98,98,0.28)' : 'rgba(154,154,154,0.22)';
+      r.fillStyle = dark ? 'rgba(196,196,196,0.22)' : 'rgba(148,148,148,0.18)';
+      d.beginPath();
+      b.beginPath();
+      r.beginPath();
+      for (let i = 0; i < 2800; i++) {
+        if ((i % 2 === 0) !== dark) continue;
+        const x = hash(i * 2.13 + 7) * W;
+        const y = hash(i * 3.71 + 17) * H;
+        const rad = 0.55 + hash(i * 6.41) * 1.15;
+        d.moveTo(x + rad, y); d.arc(x, y, rad, 0, TAU);
+        b.moveTo(x + rad, y); b.arc(x, y, rad, 0, TAU);
+        r.moveTo(x + rad, y); r.arc(x, y, rad, 0, TAU);
+      }
+      d.fill();
+      b.fill();
+      r.fill();
+    }
+
+    const diff = finishTex(new THREE.CanvasTexture(diffC), { srgb: true, repeat: [2, 2] });
+    const normal = heightToNormal(bumpC, 0.38, [2, 2]);
+    const rough = finishTex(new THREE.CanvasTexture(roughC), { repeat: [2, 2] });
+    return { diff, normal, rough };
+  }
+
+  /** Realistic translucent fingernail texture (cuticle rim, pale lunula, soft pink plate, natural free edge). */
+  function createNailTexture() {
+    const W = 128, H = 128;
+    const c = makeCanvas(W, H), g = c.getContext('2d');
+    /* u (left->right) runs cuticle -> tip along finger +X */
+    const grad = g.createLinearGradient(0, 0, W, 0);
+    grad.addColorStop(0.00, '#BA8064'); // subtle cuticle shadow rim
+    grad.addColorStop(0.10, '#DFB39E'); // pale lunula transition
+    grad.addColorStop(0.24, '#D69B82'); // warm natural pink nail plate
+    grad.addColorStop(0.76, '#D0947B'); // distal nail bed
+    grad.addColorStop(0.86, '#DEC8B6'); // subtle natural ivory free edge
+    grad.addColorStop(1.00, '#E3D1C0');
+    g.fillStyle = grad;
+    g.fillRect(0, 0, W, H);
+
+    /* Soft half-moon lunula near the cuticle */
+    const lun = g.createRadialGradient(W * 0.08, H * 0.5, 2, W * 0.10, H * 0.5, H * 0.34);
+    lun.addColorStop(0, 'rgba(248,232,220,0.52)');
+    lun.addColorStop(0.7, 'rgba(244,224,210,0.22)');
+    lun.addColorStop(1, 'rgba(244,224,210,0)');
+    g.fillStyle = lun;
+    g.fillRect(0, 0, W * 0.45, H);
+
+    /* Very faint longitudinal nail striations */
+    g.strokeStyle = 'rgba(255,244,236,0.10)';
+    g.lineWidth = 1;
+    for (let y = 10; y < H - 10; y += 6) {
+      g.beginPath();
+      g.moveTo(W * 0.14, y);
+      g.lineTo(W * 0.92, y);
+      g.stroke();
+    }
+
+    return finishTex(new THREE.CanvasTexture(c), { srgb: true });
+  }
+
+  /**
+   * Sculpted realistic anatomical RIGHT hand with natural dermal texture,
+   * vertex-shaded knuckles/tendons/palmar warmth, curved nails & rolled linen cuff.
+   * Local right-hand coordinate convention (verified by F x D = +Z ulnar):
+   *   +X : forearm -> wrist -> palm -> fingertips
+   *   +Y : dorsal (back of hand)
+   *   -Y : palmar (palm & fleshy fingerpads)
+   *   -Z : RADIAL / THUMB & INDEX side (lower / chest side when reaching left)
+   *   +Z : ULNAR / PINKY side (upper / far side when reaching left)
    */
   function buildHand3D(linenTex) {
     const g = new THREE.Group();
+
+    /* Build skin texture bundle once and register each texture individually for clean disposal */
+    if (!sharedCache.has('tex:skinDiff')) {
+      const st = createSkinTextures();
+      sharedCache.set('tex:skinDiff', st.diff);
+      sharedCache.set('tex:skinNorm', st.normal);
+      sharedCache.set('tex:skinRough', st.rough);
+    }
     const skinMat = shared('mat:skin', () => new THREE.MeshPhysicalMaterial({
-      color: 0xc6885e,
-      roughness: 0.76,
+      color: 0xffffff,
+      vertexColors: true,
+      map: sharedCache.get('tex:skinDiff'),
+      normalMap: sharedCache.get('tex:skinNorm'),
+      normalScale: new THREE.Vector2(0.46, 0.46),
+      roughnessMap: sharedCache.get('tex:skinRough'),
+      roughness: 0.68,
       metalness: 0.0,
-      sheen: 0.16,
-      sheenColor: new THREE.Color(0xe69f78),
-      sheenRoughness: 0.68,
-      specularIntensity: 0.22,
+      sheen: 0.28,
+      sheenColor: new THREE.Color(0xf2966e),
+      sheenRoughness: 0.60,
+      specularIntensity: 0.24,
     }));
-    /* Low-contrast natural nail bed so nails never flash bright white */
+    const nailDiff = shared('tex:nailDiff', () => createNailTexture());
     const nailMat = shared('mat:nail', () => new THREE.MeshPhysicalMaterial({
-      color: 0xcf9772,
-      roughness: 0.56,
+      map: nailDiff,
+      color: 0xf6ece4,
+      roughness: 0.44,
       metalness: 0.0,
-      clearcoat: 0.14,
-      clearcoatRoughness: 0.45,
-      specularIntensity: 0.25,
+      clearcoat: 0.20,
+      clearcoatRoughness: 0.36,
+      specularIntensity: 0.28,
     }));
     const cuffMat = shared('mat:cuff', () => new THREE.MeshPhysicalMaterial({
-      color: 0x2f3b34,
+      color: 0x3b5847,
+      map: linenTex ? linenTex.diff : null,
       normalMap: linenTex ? linenTex.normal : null,
-      normalScale: new THREE.Vector2(0.6, 0.6),
-      roughness: 0.92,
+      normalScale: new THREE.Vector2(0.85, 0.85),
+      roughness: 0.90,
       metalness: 0.0,
       sheen: 0.45,
       sheenRoughness: 0.65,
-      sheenColor: new THREE.Color(0x63756a),
+      sheenColor: new THREE.Color(0x7c9c89),
     }));
 
-    /* One-piece seamless analytical forearm -> oval wrist -> broad metacarpal palm mesh
-       (monotonic smoothstep loft: zero spline overshoot and zero wrist GTAO seam!) */
-    const armPalmGeo = shared('geo:armPalmSeamless', () => {
-      const sstep = (a, b, v) => {
-        const k = clamp((v - a) / (b - a), 0, 1);
-        return k * k * (3 - 2 * k);
-      };
-      const NX = 44;
-      const NR = 36;
-      const xMin = -2.54, xMax = 0.53;
+    const sstep = (a, b, v) => {
+      const k = clamp((v - a) / (b - a), 0, 1);
+      return k * k * (3 - 2 * k);
+    };
+
+    /* True adult RIGHT hand anatomical forearm -> wrist -> trapezoidal metacarpal palm loft
+       with ulnar styloid bone, dorsal extensor tendons, 4 MCP knuckle bumps, palmar hollow,
+       integrated thenar (-Z) & hypothenar (+Z) muscle pads, and anatomical vertex shading! */
+    const armPalmGeo = shared('geo:armPalmAnat', () => {
+      const NX = 58;
+      const NR = 44;
+      const xMin = -2.65;
       const pos = [];
+      const uvs = [];
+      const cols = [];
       const idx = [];
+      const knuckZ = [-0.205, -0.062, 0.078, 0.205];
+      const knuckX = [0.51, 0.555, 0.51, 0.44];
 
       for (let ix = 0; ix <= NX; ix++) {
-        /* Concentrate rings smoothly near the wrist & knuckle cap for crisp curvature */
         const u = ix / NX;
-        const x = lerp(xMin, xMax, u);
+        /* Slightly denser rings around wrist & knuckles */
+        const xBase = lerp(xMin, 0.56, u);
 
-        /* Natural plump human forearm tapering gently to oval wrist, then flaring to palm */
-        const armT = clamp((x + 2.50) / 2.30, 0, 1);
-        const palmT = sstep(-0.30, 0.16, x);
-        const knuckT = sstep(0.20, 0.46, x);
+        const armT = clamp((xBase + 2.55) / 2.25, 0, 1);         // forearm -> wrist taper
+        const wristWaist = Math.exp(-Math.pow((xBase + 0.16) / 0.20, 2));
+        const palmT = sstep(-0.24, 0.18, xBase);
+        const knuckT = sstep(0.24, 0.50, xBase);
 
-        let ry = lerp(0.295, 0.232, armT);          // plump forearm height -> wrist height
-        ry = lerp(ry, 0.184, palmT);                // wrist -> flattened metacarpal palm
-        ry = lerp(ry, 0.150, knuckT);               // palm -> knuckle ridge
+        let ry = lerp(0.265, 0.185, armT) - 0.016 * wristWaist;  // realistic oval adult wrist
+        ry = lerp(ry, 0.145, palmT);                              // refined flattened metacarpal palm
+        ry = lerp(ry, 0.118, knuckT);                             // distal knuckle ridge
 
-        let rz = lerp(0.335, 0.268, armT);          // forearm width -> oval wrist width
-        rz = lerp(rz, 0.365, palmT);                // wrist -> broad 4-finger palm width
-        rz = lerp(rz, 0.348, knuckT);               // palm -> knuckle span
+        let rz = lerp(0.295, 0.228, armT) - 0.014 * wristWaist;  // slender carpal waist
+        rz = lerp(rz, 0.312, palmT);                              // trapezoidal palm width
+        rz = lerp(rz, 0.304, knuckT);
 
-        /* Smooth rounded end-caps at sleeve butt (x < -2.48) and distal knuckle edge (x > 0.43) */
-        let cap = 1.0;
-        if (x < -2.48) {
-          const k = clamp((-2.48 - x) / 0.06, 0, 1);
-          cap = Math.sqrt(Math.max(0.0004, 1 - k * k));
-        } else if (x > 0.43) {
-          const k = clamp((x - 0.43) / 0.10, 0, 1);
-          cap = Math.sqrt(Math.max(0.0004, 1 - k * k));
-        }
-        ry *= cap;
-        rz *= lerp(0.75, 1.0, cap) * (cap < 0.05 ? cap * 20 : 1);
-
-        const yOff = -0.012 * palmT * (1 - 0.4 * knuckT);
-        const zOff = 0.016 * palmT * (1 - 0.5 * knuckT);
         for (let ir = 0; ir <= NR; ir++) {
-          const a = (ir / NR) * TAU;
-          const sy = Math.sin(a);
-          const yShape = sy > 0 ? sy * 1.04 : sy * 0.93;
-          pos.push(x, yOff + Math.max(0.003, ry) * yShape, zOff + Math.max(0.003, rz) * Math.cos(a));
+          const v = ir / NR;
+          const a = v * TAU;
+          const ca = Math.cos(a); // +1 = ulnar (+Z pinky), -1 = radial (-Z thumb)
+          const sa = Math.sin(a); // +1 = dorsal (+Y back), -1 = palmar (-Y palm)
+
+          /* Curved distal knuckle arch: pinky edge (+Z) curves back earlier than middle finger! */
+          const zNorm = ca;
+          const xDistalEdge = 0.555 - 0.045 * Math.max(0, -zNorm) * Math.max(0, -zNorm)
+            - 0.115 * Math.max(0, zNorm) * Math.max(0, zNorm);
+          const x = u > 0.72
+            ? lerp(xBase, Math.min(xBase, xDistalEdge), sstep(0.72, 0.94, u))
+            : xBase;
+
+          /* Smooth closed caps at sleeve end (x < -2.56) and distal knuckle edge */
+          let cap = 1.0;
+          if (x < -2.56) {
+            const k = clamp((-2.56 - x) / 0.09, 0, 1);
+            cap = Math.sqrt(Math.max(0.0004, 1 - k * k));
+          } else if (x > xDistalEdge - 0.075) {
+            const k = clamp((x - (xDistalEdge - 0.075)) / 0.075, 0, 1);
+            cap = Math.sqrt(Math.max(0.0004, 1 - k * k));
+          }
+
+          let px = x;
+          let py = (sa > 0 ? sa * 1.02 : sa * 0.94) * Math.max(0.003, ry * cap);
+          let pz = ca * Math.max(0.003, rz * lerp(0.78, 1.0, cap));
+
+          /* Transverse metacarpal arch: gentle dome on back of hand, subtle cupped palm hollow */
+          const arch = (1 - ca * ca) * palmT * 0.028 * cap;
+          py += arch;
+          if (sa < 0) {
+            /* Subtle concave center of palm between thenar and hypothenar pads */
+            const hollow = Math.exp(-Math.pow((px - 0.24) / 0.16, 2) - Math.pow(ca / 0.45, 2));
+            py += hollow * (-sa) * 0.026 * palmT;
+          }
+
+          /* Ulnar styloid wrist bone prominence (+Z pinky side, dorsal +Y at x = -0.20) */
+          const ulnarBump = Math.exp(-Math.pow((px + 0.20) / 0.09, 2) - Math.pow((ca - 0.80) / 0.36, 2))
+            * Math.max(0, sa + 0.25);
+          py += ulnarBump * 0.022;
+          pz += ulnarBump * 0.018;
+
+          /* Integrated fleshy Thenar eminence (radial thumb pad: -Z, -Y) */
+          const thenarW = Math.exp(-Math.pow((px - 0.16) / 0.17, 2) - Math.pow((ca + 0.62) / 0.42, 2))
+            * Math.max(0, -sa + 0.22);
+          py -= thenarW * 0.056;
+          pz -= thenarW * 0.036;
+
+          /* Integrated Hypothenar eminence (ulnar pinky heel pad: +Z, -Y) */
+          const hypoW = Math.exp(-Math.pow((px - 0.18) / 0.20, 2) - Math.pow((ca - 0.68) / 0.38, 2))
+            * Math.max(0, -sa + 0.18);
+          py -= hypoW * 0.032;
+          pz += hypoW * 0.018;
+
+          /* Dorsal extensor tendons & 4 MCP knuckle eminences (+Y back of hand) */
+          let knuckGlow = 0;
+          let tendonGlow = 0;
+          if (sa > 0.12 && px > -0.10) {
+            const dorsalW = Math.pow(sa, 1.3);
+            for (let k = 0; k < 4; k++) {
+              const dz = pz - knuckZ[k];
+              const dxK = px - (knuckX[k] - 0.04);
+              /* MCP knuckle eminence */
+              const kb = Math.exp(-(dxK * dxK) / 0.0052 - (dz * dz) / 0.0024) * dorsalW * cap;
+              py += kb * 0.024;
+              knuckGlow = Math.max(knuckGlow, kb);
+              /* Subtle extensor tendon ridge from wrist to MCP knuckle */
+              const tSpan = sstep(-0.08, 0.12, px) * (1 - sstep(knuckX[k] - 0.06, knuckX[k] + 0.02, px));
+              const tb = Math.exp(-(dz * dz) / 0.0012) * tSpan * dorsalW;
+              py += tb * 0.009;
+              tendonGlow = Math.max(tendonGlow, tb);
+            }
+          }
+
+          pos.push(px, py, pz);
+          uvs.push(u * 2.2, v);
+
+          /* Anatomical vertex color modulation:
+             - Warm golden-olive dorsum (#f4e6dc)
+             - Paler warm-peach palm underside (#ffe6d8)
+             - Subtle rosy vascular blush over knuckles & ulnar wrist bone
+             - Soft warm AO in wrist crease & palm hollow */
+          let cr = 0.96, cg = 0.92, cb = 0.89;
+          if (sa < 0) {
+            const pm = (-sa) * palmT;
+            cr = lerp(cr, 1.05, pm * 0.65);
+            cg = lerp(cg, 0.99, pm * 0.55);
+            cb = lerp(cb, 0.95, pm * 0.50);
+          }
+          /* Rosy knuckle & bone tint */
+          const blush = clamp(knuckGlow * 0.85 + ulnarBump * 0.35, 0, 1);
+          cr = lerp(cr, 1.04, blush * 0.55);
+          cg = lerp(cg, 0.84, blush * 0.45);
+          cb = lerp(cb, 0.80, blush * 0.42);
+          /* Subtle warm dorsal tendon highlight */
+          cr += tendonGlow * 0.03;
+          cg += tendonGlow * 0.025;
+          cb += tendonGlow * 0.02;
+          /* Soft wrist flexion crease & distal web shadow */
+          const wristShade = wristWaist * (sa < 0 ? 0.11 : 0.04);
+          cr -= wristShade; cg -= wristShade * 1.1; cb -= wristShade * 1.15;
+
+          cols.push(clamp(cr, 0.6, 1.1), clamp(cg, 0.6, 1.1), clamp(cb, 0.6, 1.1));
         }
       }
       const stride = NR + 1;
@@ -1220,122 +1455,569 @@
       }
       const gg = new THREE.BufferGeometry();
       gg.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      gg.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+      gg.setAttribute('color', new THREE.Float32BufferAttribute(cols, 3));
       gg.setIndex(idx);
       gg.computeVertexNormals();
       return gg;
     });
+
+    /* Tailored rolled-up sage-linen shirt sleeve cuff (positive lathe y -> rotateZ(+PI/2) -> -X!) */
+    const cuffGeo = shared('geo:cuffTailored', () => {
+      const pts = [
+        new THREE.Vector2(0.245, 0.00), // inner cuff opening snug around mid-forearm
+        new THREE.Vector2(0.295, 0.03),
+        new THREE.Vector2(0.322, 0.09), // folded rolled cuff lip
+        new THREE.Vector2(0.326, 0.36),
+        new THREE.Vector2(0.308, 0.42), // cuff seam crease
+        new THREE.Vector2(0.332, 0.56), // natural sleeve drape up forearm
+        new THREE.Vector2(0.375, 1.35),
+        new THREE.Vector2(0.410, 2.55),
+        new THREE.Vector2(0.001, 2.55),
+      ];
+      const gg = new THREE.LatheGeometry(smoothProfile(pts, 72), 44);
+      gg.rotateZ(Math.PI / 2); // maps (r, +y) -> (-y, +r): extends along -X cleanly!
+      return gg;
+    });
+    const cuff = new THREE.Mesh(cuffGeo, cuffMat);
+    cuff.position.set(-1.38, 0.00, 0);
+    cuff.scale.set(1, 0.86, 1.04);
+    cuff.castShadow = true;
+    cuff.receiveShadow = true;
+
+    /* =====================================================================
+       PRIMARY PATH: True 25-bone artist-sculpted SkinnedMesh human right hand
+       (MIT-licensed @webxr-input-profiles/assets generic-hand/right.glb),
+       reparented into a real kinematic bone hierarchy with seamless matched
+       anatomical forearm & rolled forest-green linen cuff!
+       ===================================================================== */
+    const handGltf = window.__HAND_GLTF;
+    const skelUtils = window.THREE_ADDONS && window.THREE_ADDONS.SkeletonUtils;
+    if (handGltf && handGltf.scene && skelUtils && typeof skelUtils.clone === 'function') {
+      const handClone = skelUtils.clone(handGltf.scene);
+      handClone.updateMatrixWorld(true);
+
+      /* Collect all 25 WebXR bones by name */
+      const boneMap = {};
+      let skinnedMesh = null;
+      handClone.traverse((obj) => {
+        if (obj.isBone || (obj.name && obj.name.indexOf('-') !== -1) || obj.name === 'wrist') {
+          boneMap[obj.name] = obj;
+        }
+        if (obj.isSkinnedMesh) skinnedMesh = obj;
+      });
+
+      /* Reparent flat WebXR bones into a true kinematic tree while preserving exact bind poses! */
+      const chains = [
+        ['wrist', 'thumb-metacarpal', 'thumb-phalanx-proximal', 'thumb-phalanx-distal', 'thumb-tip'],
+        ['wrist', 'index-finger-metacarpal', 'index-finger-phalanx-proximal', 'index-finger-phalanx-intermediate', 'index-finger-phalanx-distal', 'index-finger-tip'],
+        ['wrist', 'middle-finger-metacarpal', 'middle-finger-phalanx-proximal', 'middle-finger-phalanx-intermediate', 'middle-finger-phalanx-distal', 'middle-finger-tip'],
+        ['wrist', 'ring-finger-metacarpal', 'ring-finger-phalanx-proximal', 'ring-finger-phalanx-intermediate', 'ring-finger-phalanx-distal', 'ring-finger-tip'],
+        ['wrist', 'pinky-finger-metacarpal', 'pinky-finger-phalanx-proximal', 'pinky-finger-phalanx-intermediate', 'pinky-finger-phalanx-distal', 'pinky-finger-tip'],
+      ];
+      for (const ch of chains) {
+        for (let i = 0; i < ch.length - 1; i++) {
+          const pBone = boneMap[ch[i]];
+          const cBone = boneMap[ch[i + 1]];
+          if (pBone && cBone && cBone.parent !== pBone) {
+            pBone.attach(cBone);
+          }
+        }
+      }
+      /* Snapshot each bone's exact bind-pose local quaternion */
+      for (const k of Object.keys(boneMap)) {
+        boneMap[k].userData.bindQuat = boneMap[k].quaternion.clone();
+      }
+
+      /* Weld a seamless continuous anatomical bare forearm directly onto the 20-vertex
+         wrist loop of hand_right.glb (removing its 18 flat wrist-cap triangles, extruding
+         18 smooth forearm rings bound 100% to bone 0 'wrist', and smoothing vertex normals
+         across the junction — ONE watertight continuous SkinnedMesh from cuff to fingertips!) */
+      if (skinnedMesh && skinnedMesh.geometry) {
+        const origGeo = skinnedMesh.geometry;
+        if (!origGeo.userData.forearmWelded) {
+          const pa = origGeo.attributes.position;
+          const na = origGeo.attributes.normal;
+          const uva = origGeo.attributes.uv;
+          const sia = origGeo.attributes.skinIndex;
+          const swa = origGeo.attributes.skinWeight;
+          const ia = origGeo.index;
+
+          const posArr = pa.array;
+          const idxArr = ia.array;
+          const vCount = pa.count;
+
+          /* Canonicalize duplicate UV-seam vertices by 3D position */
+          const posMap = new Map();
+          const canon = new Int32Array(vCount);
+          const uniqRep = [];
+          for (let i = 0; i < vCount; i++) {
+            const k = Math.round(posArr[i * 3] * 1e4) + '_' + Math.round(posArr[i * 3 + 1] * 1e4) + '_' + Math.round(posArr[i * 3 + 2] * 1e4);
+            if (!posMap.has(k)) { posMap.set(k, uniqRep.length); uniqRep.push(i); }
+            canon[i] = posMap.get(k);
+          }
+
+          /* Slice cleanly at y > 0.052 to remove the entire VR rounded wrist bevel + end-cap,
+             exposing a single clean 20-vertex parallel wrist cylinder loop! */
+          const keptIdx = [];
+          for (let i = 0; i < idxArr.length; i += 3) {
+            const a = idxArr[i], b = idxArr[i + 1], c = idxArr[i + 2];
+            const ay = posArr[a * 3 + 1], by = posArr[b * 3 + 1], cy = posArr[c * 3 + 1];
+            if (ay > 0.052 && by > 0.052 && cy > 0.052) continue;
+            keptIdx.push(a, b, c);
+          }
+
+          /* Extract the single continuous 20-vertex closed wrist boundary loop */
+          const edgeCnt = new Map();
+          const dirEdge = new Map();
+          for (let i = 0; i < keptIdx.length; i += 3) {
+            const t = [canon[keptIdx[i]], canon[keptIdx[i + 1]], canon[keptIdx[i + 2]]];
+            for (let e = 0; e < 3; e++) {
+              const u = t[e], v = t[(e + 1) % 3];
+              const k = u < v ? u + '_' + v : v + '_' + u;
+              edgeCnt.set(k, (edgeCnt.get(k) || 0) + 1);
+              dirEdge.set(k, [u, v]);
+            }
+          }
+          const adj = new Map();
+          let startU = -1;
+          for (const [k, cnt] of edgeCnt) {
+            if (cnt === 1) {
+              const [u, v] = dirEdge.get(k);
+              adj.set(u, v);
+              if (startU === -1) startU = u;
+            }
+          }
+          const loop = [];
+          if (startU !== -1) {
+            let cur = startU;
+            while (adj.has(cur) && loop.length < 64) {
+              loop.push(cur);
+              cur = adj.get(cur);
+              if (cur === startU) break;
+            }
+          }
+
+          /* Extrude 18 smooth organic forearm rings directly from the 20 wrist loop vertices! */
+          const RINGS = 18;
+          const L = loop.length;
+          const extraVerts = (RINGS + 1) * (L + 1);
+          const totVerts = vCount + extraVerts;
+
+          const newPos = new Float32Array(totVerts * 3);
+          const newNrm = new Float32Array(totVerts * 3);
+          const newUv = new Float32Array(totVerts * 2);
+          const newSi = new Uint16Array(totVerts * 4);
+          const newSw = new Float32Array(totVerts * 4);
+          const newCol = new Float32Array(totVerts * 3);
+
+          newPos.set(posArr);
+          newNrm.set(na.array);
+          newUv.set(uva.array);
+          newSi.set(sia.array);
+          newSw.set(swa.array);
+
+          /* Compute center of wrist loop in GLB space */
+          let wCx = 0, wCz = 0;
+          for (let j = 0; j < L; j++) {
+            const ri = uniqRep[loop[j]];
+            wCx += posArr[ri * 3];
+            wCz += posArr[ri * 3 + 2];
+          }
+          if (L > 0) { wCx /= L; wCz /= L; }
+
+          /* Target mid-forearm oval centered directly on the wrist's true centroid (wCx, wCz)
+             with C1 zero-slope departure so forearm flows tangent-continuously out of the wrist! */
+          const armCx = wCx, armCz = wCz;
+          const armRx = 0.0255, armRz = 0.0315; // strictly inside sleeve cuff radius!
+          const yEnd = 0.305;                   // stops cleanly inside rolled linen sleeve cuff!
+
+          const extraIdx = [];
+          if (L >= 8) {
+            for (let r = 0; r <= RINGS; r++) {
+              const t = r / RINGS;
+              /* Smooth C1 S-curve: zero radial slope at wrist junction t=0 -> zero crease! */
+              const swell = t * t * (3 - 2 * t);
+              const levelT = t * t * (3 - 2 * t);
+              for (let j = 0; j <= L; j++) {
+                const uId = loop[j % L];
+                const ri = uniqRep[uId];
+                const x0 = posArr[ri * 3], y0 = posArr[ri * 3 + 1], z0 = posArr[ri * 3 + 2];
+                const dx0 = x0 - wCx, dz0 = z0 - wCz;
+                const ang = Math.atan2(dx0, dz0);
+                /* Target forearm point at matching azimuth angle */
+                const tx = armCx + Math.sin(ang) * armRx;
+                const tz = armCz + Math.cos(ang) * armRz;
+                const px = lerp(x0, tx, swell);
+                const pz = lerp(z0, tz, swell);
+                const yTarget = lerp(0.074, yEnd, t);
+                const py = lerp(y0 + t * (yEnd - y0), yTarget, levelT);
+
+                const vi = vCount + r * (L + 1) + j;
+                newPos[vi * 3] = px;
+                newPos[vi * 3 + 1] = py;
+                newPos[vi * 3 + 2] = pz;
+                newUv[vi * 2] = j / L;
+                newUv[vi * 2 + 1] = 0.85 + t * 0.65;
+                /* Copy exact skin weights of wrist loop vertex ri at r=0 so zero shear can ever occur,
+                   blending smoothly to 100% bone 0 ('wrist') by ring 3! */
+                if (r === 0) {
+                  for (let k = 0; k < 4; k++) {
+                    newSi[vi * 4 + k] = sia.array[ri * 4 + k];
+                    newSw[vi * 4 + k] = swa.array[ri * 4 + k];
+                  }
+                } else {
+                  newSi[vi * 4] = 0; newSi[vi * 4 + 1] = 0; newSi[vi * 4 + 2] = 0; newSi[vi * 4 + 3] = 0;
+                  newSw[vi * 4] = 1; newSw[vi * 4 + 1] = 0; newSw[vi * 4 + 2] = 0; newSw[vi * 4 + 3] = 0;
+                }
+              }
+            }
+            const stride = L + 1;
+            for (let r = 0; r < RINGS; r++) {
+              for (let j = 0; j < L; j++) {
+                const a = vCount + r * stride + j;
+                const b = vCount + r * stride + (j + 1);
+                const c = vCount + (r + 1) * stride + (j + 1);
+                const d = vCount + (r + 1) * stride + j;
+                /* Reverse edge (b -> a) opposes original hand boundary edge (u -> v) for outward normals! */
+                extraIdx.push(b, a, d, b, d, c);
+              }
+            }
+          }
+
+          const allIdx = new Uint16Array(keptIdx.length + extraIdx.length);
+          allIdx.set(keptIdx);
+          allIdx.set(extraIdx, keptIdx.length);
+
+          /* Paint anatomical dermal vertex colors across the unified hand + welded forearm */
+          for (let i = 0; i < totVerts; i++) {
+            const gx = newPos[i * 3];
+            const gy = newPos[i * 3 + 1];
+            const gz = newPos[i * 3 + 2];
+            const palmW = clamp((0.028 - gx) / 0.036, 0, 1);
+            const tipW = clamp((-0.075 - gy) / 0.048, 0, 1);
+            const thTipW = clamp((-0.048 - gz) / 0.028, 0, 1) * clamp((0.01 - gy) / 0.05, 0, 1);
+            const knuckW = Math.exp(-Math.pow((gy + 0.032) / 0.015, 2)) * clamp((gx - 0.030) / 0.022, 0, 1);
+            const armFade = clamp((gy - 0.045) / 0.035, 0, 1);
+
+            let cr = lerp(0.96, 1.05, palmW * 0.58 * (1 - armFade));
+            let cg = lerp(0.91, 0.98, palmW * 0.48 * (1 - armFade));
+            let cb = lerp(0.88, 0.94, palmW * 0.46 * (1 - armFade));
+
+            const blush = clamp(Math.max(tipW, thTipW) * 0.52 + knuckW * 0.48, 0, 1) * (1 - armFade);
+            cr = lerp(cr, 1.04, blush * 0.52);
+            cg = lerp(cg, 0.83, blush * 0.42);
+            cb = lerp(cb, 0.79, blush * 0.40);
+
+            newCol[i * 3] = clamp(cr, 0.6, 1.1);
+            newCol[i * 3 + 1] = clamp(cg, 0.6, 1.1);
+            newCol[i * 3 + 2] = clamp(cb, 0.6, 1.1);
+          }
+
+          origGeo.setAttribute('position', new THREE.BufferAttribute(newPos, 3));
+          origGeo.setAttribute('normal', new THREE.BufferAttribute(newNrm, 3));
+          origGeo.setAttribute('uv', new THREE.BufferAttribute(newUv, 2));
+          origGeo.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(newSi, 4));
+          origGeo.setAttribute('skinWeight', new THREE.BufferAttribute(newSw, 4));
+          origGeo.setAttribute('color', new THREE.BufferAttribute(newCol, 3));
+          origGeo.setIndex(new THREE.BufferAttribute(allIdx, 1));
+          origGeo.computeVertexNormals();
+
+          /* Smooth vertex normals across coincident positions (UV seam & welded wrist loop!) */
+          const smoothMap = new Map();
+          const nOut = origGeo.attributes.normal.array;
+          for (let i = 0; i < totVerts; i++) {
+            const k = Math.round(newPos[i * 3] * 1e4) + '_' + Math.round(newPos[i * 3 + 1] * 1e4) + '_' + Math.round(newPos[i * 3 + 2] * 1e4);
+            let acc = smoothMap.get(k);
+            if (!acc) { acc = [0, 0, 0, []]; smoothMap.set(k, acc); }
+            acc[0] += nOut[i * 3]; acc[1] += nOut[i * 3 + 1]; acc[2] += nOut[i * 3 + 2];
+            acc[3].push(i);
+          }
+          for (const acc of smoothMap.values()) {
+            if (acc[3].length < 2) continue;
+            const l = Math.hypot(acc[0], acc[1], acc[2]) || 1;
+            const nx = acc[0] / l, ny = acc[1] / l, nz = acc[2] / l;
+            for (const vi of acc[3]) {
+              nOut[vi * 3] = nx; nOut[vi * 3 + 1] = ny; nOut[vi * 3 + 2] = nz;
+            }
+          }
+          origGeo.attributes.normal.needsUpdate = true;
+          origGeo.userData.forearmWelded = true;
+        }
+        skinnedMesh.material = skinMat;
+        skinnedMesh.castShadow = true;
+        skinnedMesh.receiveShadow = true;
+        skinnedMesh.frustumCulled = false;
+      }
+
+      /* Align unified GLB right hand + welded forearm into kitchen hand space
+         (+X fingers, +Y dorsum, -Z thumb, +Z pinky) with wrist bone right at (0, 0, 0)! */
+      const GLB_SCALE = 7.4;
+      handClone.rotation.set(0, 0, Math.PI / 2);
+      handClone.scale.setScalar(GLB_SCALE);
+      handClone.position.set(0.0558 * GLB_SCALE, -0.0391 * GLB_SCALE, -0.0092 * GLB_SCALE);
+      g.add(handClone);
+
+      /* Tailored rolled forest-green linen sleeve seated cleanly over mid-forearm */
+      cuff.position.set(-1.32, -0.036, 0.014);
+      cuff.scale.set(1, 0.94, 1.06);
+      g.add(cuff);
+
+      const gripSocket = new THREE.Object3D();
+      gripSocket.position.set(0.55, -0.22, 0.01);
+      g.add(gripSocket);
+
+      const pinchTip = new THREE.Object3D();
+      pinchTip.position.set(0.90, -0.30, -0.16);
+      g.add(pinchTip);
+
+      g.userData = {
+        isSkinned: true,
+        boneMap,
+        skinnedMesh,
+        gripSocket,
+        pinchTip,
+        idxTip: boneMap['index-finger-tip'] || null,
+        thTip: boneMap['thumb-tip'] || null,
+      };
+      return g;
+    }
+
+    /* Fallback procedural hand if GLB is ever absent */
     const armPalm = new THREE.Mesh(armPalmGeo, skinMat);
     armPalm.castShadow = true;
     armPalm.receiveShadow = true;
     g.add(armPalm);
-
-    /* Rolled linen shirt sleeve cuff */
-    const cuffGeo = shared('geo:cuff', () => {
-      const gg = new THREE.CylinderGeometry(0.41, 0.45, 1.65, 40);
-      gg.rotateZ(Math.PI / 2);
-      return gg;
-    });
-    const cuff = new THREE.Mesh(cuffGeo, cuffMat);
-    cuff.position.set(-2.32, 0.01, 0);
-    cuff.scale.set(1, 0.78, 1.06);
-    cuff.castShadow = true;
     g.add(cuff);
 
-    /* Subtle fleshy thenar thumb muscle mound on radial (+Z) palmar base */
-    const thenarGeo = shared('geo:thenar', () => new THREE.SphereGeometry(0.22, 24, 18));
-    const thenar = new THREE.Mesh(thenarGeo, skinMat);
-    thenar.position.set(0.15, -0.055, 0.21);
-    thenar.scale.set(1.05, 0.58, 0.78);
-    thenar.rotation.y = -0.32;
-    thenar.castShadow = true;
-    g.add(thenar);
+    /**
+     * Sculpted anatomical phalanx loft along +X from 0 to len:
+     * - Joint condyle swells at ends, slender natural waist mid-shaft
+     * - Fleshy fingerprint pad (-Y) & recessed dorsal nail bed (+Y) on distal phalanges
+     * - Vertex-colored rosy knuckle folds & warm fingertip subsurface blush
+     */
+    const makeAnatomicalPhalanx = (key, r0, r1, len, isDistal) => {
+      const geo = shared('geo:phxAnat_' + key, () => {
+        const NX = 18, NR = 22;
+        const pos = [];
+        const uvs = [];
+        const cols = [];
+        const idx = [];
+        const xStart = -r0 * 0.42;
+        const xEnd = isDistal ? len + r1 * 0.45 : len + r1 * 0.36;
 
-    /* Helper to build one tapered phalanx segment along +X from 0 to len */
-    const makePhalanx = (key, r, len) => {
-      const geo = shared('geo:phx_' + key, () => {
-        const gg = new THREE.CapsuleGeometry(r, Math.max(0.02, len - r * 0.8), 10, 18);
-        gg.rotateZ(Math.PI / 2);
+        for (let ix = 0; ix <= NX; ix++) {
+          const u = ix / NX;
+          const x = lerp(xStart, xEnd, u);
+          const tLen = clamp(x / len, 0, 1);
+
+          let r = lerp(r0, r1, tLen);
+          /* Subtle mid-shaft anatomical waist + knuckle condyle fullness at ends */
+          if (!isDistal) {
+            const midDip = Math.sin(tLen * Math.PI);
+            r *= 1.0 + 0.06 * (1 - midDip) - 0.075 * midDip;
+          } else {
+            /* Graceful distal taper toward organic rounded fingertip */
+            r *= 1.0 - 0.16 * Math.pow(tLen, 1.7);
+          }
+
+          /* Rounded organic end-caps */
+          let cap = 1.0;
+          if (x < 0) {
+            const k = clamp(-x / (r0 * 0.44), 0, 1);
+            cap = Math.sqrt(Math.max(0.0005, 1 - k * k));
+          } else if (x > len) {
+            const span = isDistal ? r1 * 0.45 : r1 * 0.36;
+            const k = clamp((x - len) / Math.max(0.01, span), 0, 1);
+            cap = Math.sqrt(Math.max(0.0005, 1 - k * k));
+          }
+
+          for (let ir = 0; ir <= NR; ir++) {
+            const v = ir / NR;
+            const a = v * TAU;
+            const ca = Math.cos(a);
+            const sa = Math.sin(a);
+
+            let ry = r * 0.88 * cap;
+            let rz = r * 0.98 * cap;
+
+            let py = sa * ry;
+            const pz = ca * rz;
+
+            /* Subtle fleshy palmar pad fullness (-Y) and slight dorsal nail-bed flattening (+Y) */
+            if (isDistal && sa < 0) {
+              const pad = Math.sin(clamp(tLen, 0, 1) * Math.PI);
+              py -= (-sa) * r * 0.16 * pad * cap;
+            }
+            if (isDistal && sa > 0.35 && tLen > 0.25) {
+              /* Slight dorsal shelf so curved nail sits flush in the nail bed */
+              py -= (sa - 0.35) * r * 0.14 * sstep(0.22, 0.45, tLen) * cap;
+            }
+            /* Subtle dorsal knuckle ridge swelling near distal joint (x ~ len) */
+            if (!isDistal && sa > 0.2) {
+              const jb = Math.exp(-Math.pow((tLen - 0.94) / 0.16, 2)) * sa * cap;
+              py += jb * r * 0.11;
+            }
+
+            pos.push(x, py, pz);
+            uvs.push(u * 0.55, v * 0.55);
+
+            /* Anatomical finger vertex shading: rosy joints & fingertips, paler palmar pads */
+            let cr = 0.96, cg = 0.91, cb = 0.88;
+            if (sa < 0) {
+              cr = lerp(cr, 1.04, -sa * 0.55);
+              cg = lerp(cg, 0.97, -sa * 0.45);
+              cb = lerp(cb, 0.94, -sa * 0.42);
+            }
+            const jointBlush = isDistal
+              ? sstep(0.45, 0.95, tLen) * 0.55
+              : (Math.exp(-Math.pow((tLen - 0.04) / 0.18, 2)) + Math.exp(-Math.pow((tLen - 0.96) / 0.18, 2))) * Math.max(0, sa) * 0.65;
+            cr = lerp(cr, 1.05, jointBlush * 0.55);
+            cg = lerp(cg, 0.82, jointBlush * 0.45);
+            cb = lerp(cb, 0.78, jointBlush * 0.42);
+            cols.push(clamp(cr, 0.6, 1.1), clamp(cg, 0.6, 1.1), clamp(cb, 0.6, 1.1));
+          }
+        }
+        const stride = NR + 1;
+        for (let ix = 0; ix < NX; ix++) {
+          for (let ir = 0; ir < NR; ir++) {
+            const a = ix * stride + ir;
+            const b = (ix + 1) * stride + ir;
+            const c = (ix + 1) * stride + (ir + 1);
+            const d = ix * stride + (ir + 1);
+            idx.push(a, b, c, a, c, d);
+          }
+        }
+        const gg = new THREE.BufferGeometry();
+        gg.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+        gg.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+        gg.setAttribute('color', new THREE.Float32BufferAttribute(cols, 3));
+        gg.setIndex(idx);
+        gg.computeVertexNormals();
         return gg;
       });
       const m = new THREE.Mesh(geo, skinMat);
-      m.position.set(len * 0.5, 0, 0);
-      m.scale.set(1, 0.86, 1);
       m.castShadow = true;
       m.receiveShadow = true;
       return m;
     };
 
-    /* 4 Multi-Joint Fingers (3 phalanges each: Index at +Z -> Pinky at -Z for Right Hand) */
+    /** Anatomically curved oval fingernail plate hugging the dorsal fingertip contour. */
+    const makeCurvedNail = (key, r, len) => {
+      const geo = shared('geo:nailShell_' + key, () => {
+        const NX = 10, NZ = 12;
+        const pos = [];
+        const uvs = [];
+        const idx = [];
+        const nLen = len * 0.66;
+        const nHalfW = r * 0.62;
+        for (let ix = 0; ix <= NX; ix++) {
+          const u = ix / NX; // 0 = cuticle, 1 = free edge
+          const x = len * 0.34 + u * nLen;
+          /* Rounded cuticle oval at u=0 and rounded tip at u=1 */
+          const widthEnv = Math.sin(Math.pow(u, 0.78) * Math.PI * 0.88 + 0.14);
+          const archDrop = 0.012 * Math.sin(u * Math.PI);
+          for (let iz = 0; iz <= NZ; iz++) {
+            const v = iz / NZ;
+            const sn = (v - 0.5) * 2; // -1..+1 across nail width
+            const z = sn * nHalfW * clamp(widthEnv, 0.25, 1.0);
+            /* Transverse cylindrical curve hugging the finger top */
+            const y = r * 0.72 + archDrop - (sn * sn) * r * 0.24 - Math.max(0, u - 0.75) * r * 0.14;
+            pos.push(x, y, z);
+            uvs.push(u, v);
+          }
+        }
+        const stride = NZ + 1;
+        for (let ix = 0; ix < NX; ix++) {
+          for (let iz = 0; iz < NZ; iz++) {
+            const a = ix * stride + iz;
+            const b = (ix + 1) * stride + iz;
+            const c = (ix + 1) * stride + (iz + 1);
+            const d = ix * stride + (iz + 1);
+            idx.push(a, c, b, a, d, c);
+          }
+        }
+        const gg = new THREE.BufferGeometry();
+        gg.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+        gg.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+        gg.setIndex(idx);
+        gg.computeVertexNormals();
+        return gg;
+      });
+      const m = new THREE.Mesh(geo, nailMat);
+      m.castShadow = false;
+      m.receiveShadow = true;
+      return m;
+    };
+
+    /* 4 Multi-Joint Adult Right-Hand Fingers: Index at -Z (radial) -> Pinky at +Z (ulnar) */
     const fingers = [];
     const fSpecs = [
-      { id: 'idx', x: 0.50, z:  0.245, len: 0.58, r: 0.080, spread: -0.05 },
-      { id: 'mid', x: 0.53, z:  0.082, len: 0.64, r: 0.084, spread: -0.01 },
-      { id: 'rng', x: 0.50, z: -0.082, len: 0.59, r: 0.080, spread:  0.04 },
-      { id: 'pnk', x: 0.45, z: -0.238, len: 0.47, r: 0.070, spread:  0.10 },
+      { id: 'idx', x: 0.515, z: -0.205, len: 0.66, r: 0.068, spread:  0.05 },
+      { id: 'mid', x: 0.555, z: -0.062, len: 0.73, r: 0.071, spread:  0.01 },
+      { id: 'rng', x: 0.510, z:  0.078, len: 0.67, r: 0.067, spread: -0.04 },
+      { id: 'pnk', x: 0.440, z:  0.205, len: 0.53, r: 0.058, spread: -0.10 },
     ];
+    let idxTip = null;
     for (const fs of fSpecs) {
-      const l1 = fs.len * 0.45, l2 = fs.len * 0.31, l3 = fs.len * 0.24;
+      const l1 = fs.len * 0.46, l2 = fs.len * 0.30, l3 = fs.len * 0.24;
 
       const mcp = new THREE.Group();
-      mcp.position.set(fs.x, -0.01, fs.z);
+      mcp.position.set(fs.x, -0.008, fs.z);
       mcp.rotation.y = fs.spread;
-      mcp.add(makePhalanx(fs.id + '1', fs.r, l1));
+      mcp.add(makeAnatomicalPhalanx(fs.id + '1', fs.r, fs.r * 0.90, l1, false));
 
       const pip = new THREE.Group();
       pip.position.set(l1, 0, 0);
-      pip.add(makePhalanx(fs.id + '2', fs.r * 0.88, l2));
+      pip.add(makeAnatomicalPhalanx(fs.id + '2', fs.r * 0.89, fs.r * 0.79, l2, false));
       mcp.add(pip);
 
       const dip = new THREE.Group();
       dip.position.set(l2, 0, 0);
-      dip.add(makePhalanx(fs.id + '3', fs.r * 0.76, l3));
+      dip.add(makeAnatomicalPhalanx(fs.id + '3', fs.r * 0.78, fs.r * 0.68, l3, true));
+      dip.add(makeCurvedNail(fs.id, fs.r * 0.74, l3));
 
-      const nail = new THREE.Mesh(
-        shared('geo:nail_' + fs.id, () => new THREE.SphereGeometry(fs.r * 0.56, 14, 10)),
-        nailMat
-      );
-      nail.scale.set(1.15, 0.22, 0.84);
-      nail.position.set(l3 * 0.68, fs.r * 0.52, 0);
-      dip.add(nail);
+      if (fs.id === 'idx') {
+        idxTip = new THREE.Object3D();
+        idxTip.position.set(l3 * 0.95, -fs.r * 0.35, 0);
+        dip.add(idxTip);
+      }
 
       pip.add(dip);
       g.add(mcp);
       fingers.push({ mcp, pip, dip, baseSpread: fs.spread });
     }
 
-    /* 2-Joint Opposable Right Thumb on +Z (radial side) */
+    /* 2-Joint Opposable RIGHT Thumb on -Z (radial side, emerging seamlessly from Thenar pad) */
     const thumbCmc = new THREE.Group();
-    thumbCmc.position.set(0.14, -0.065, 0.25);
+    thumbCmc.position.set(0.14, -0.052, -0.225);
     thumbCmc.rotation.order = 'YZX';
-    const tl1 = 0.29, tl2 = 0.23;
-    thumbCmc.add(makePhalanx('th1', 0.094, tl1));
+    const tl1 = 0.30, tl2 = 0.25;
+    thumbCmc.add(makeAnatomicalPhalanx('th1', 0.086, 0.076, tl1, false));
 
     const thumbIp = new THREE.Group();
     thumbIp.position.set(tl1, 0, 0);
     thumbIp.rotation.order = 'YZX';
-    thumbIp.add(makePhalanx('th2', 0.082, tl2));
+    thumbIp.add(makeAnatomicalPhalanx('th2', 0.075, 0.066, tl2, true));
+    thumbIp.add(makeCurvedNail('th', 0.072, tl2));
 
-    const tNail = new THREE.Mesh(
-      shared('geo:nail_th', () => new THREE.SphereGeometry(0.052, 14, 10)),
-      nailMat
-    );
-    tNail.scale.set(1.15, 0.22, 0.86);
-    tNail.position.set(tl2 * 0.66, 0.045, 0);
-    thumbIp.add(tNail);
+    const thTip = new THREE.Object3D();
+    thTip.position.set(tl2 * 0.92, -0.035, 0);
+    thumbIp.add(thTip);
 
     thumbCmc.add(thumbIp);
     g.add(thumbCmc);
 
-    /* 3D anchors inside the hand for exact tool shaft / handle / pinch alignment */
+    /* 3D anchors inside the hand for exact handle / bowl-wall / pinch alignment */
     const gripSocket = new THREE.Object3D();
-    gripSocket.position.set(0.32, -0.17, 0.07);
+    gripSocket.position.set(0.45, -0.185, -0.01);
     g.add(gripSocket);
 
     const pinchTip = new THREE.Object3D();
-    pinchTip.position.set(0.76, -0.28, 0.18);
+    pinchTip.position.set(0.84, -0.28, -0.18);
     g.add(pinchTip);
 
-    g.userData = { fingers, thumbCmc, thumbIp, gripSocket, pinchTip };
+    g.userData = { fingers, thumbCmc, thumbIp, gripSocket, pinchTip, idxTip, thTip };
     return g;
   }
 
@@ -1358,7 +2040,7 @@
       specularIntensity: 0.18,
     }));
   }
-  function buildSteelKatori() {
+  function buildSteelKatori(withHandle = true) {
     const g = new THREE.Group();
     const pts = [
       new THREE.Vector2(0.00, 0.00),
@@ -1372,15 +2054,16 @@
       new THREE.Vector2(0.00, 0.05),
     ];
     const steelMat = sharedSteel();
+    const woodMat = sharedHandleWood();
     const bowl = new THREE.Mesh(new THREE.LatheGeometry(smoothProfile(pts, 120), 96), steelMat);
     bowl.castShadow = true;
     bowl.receiveShadow = true;
     g.add(bowl);
 
-    /* Ingredient contents fill inside katori */
+    /* Ingredient contents fill inside katori / tadka pan */
     const fillMat = new THREE.MeshStandardMaterial({
       color: 0xf0c248,
-      roughness: 0.58,
+      roughness: 0.48,
       metalness: 0.0,
     });
     const fill = new THREE.Mesh(new THREE.CircleGeometry(0.45, 64), fillMat);
@@ -1388,12 +2071,41 @@
     fill.position.y = 0.28;
     g.add(fill);
 
-    /* Anchor at front katori pouring lip (+X = 0.50, y = 0.36) */
+    /* Anchor at front pouring lip (+X = 0.50, y = 0.36) */
     const lipTip = new THREE.Object3D();
     lipTip.position.set(0.50, 0.36, 0);
     g.add(lipTip);
 
-    g.userData = { fill, fillMat, lipTip };
+    let handleGrip = null;
+    if (withHandle) {
+      /* Authentic Indian handled tadka / pouring pan holder: matte pewter collar bracket +
+         turned walnut handle along -X (tilted 14° up) so the hand grips outside the vessel! */
+      const handlePivot = new THREE.Group();
+      handlePivot.position.set(-0.48, 0.31, 0);
+      handlePivot.rotation.z = -0.24; // tilts rear handle (-X) upward +Y by ~14°
+
+      const tangGeo = new THREE.CylinderGeometry(0.040, 0.052, 0.30, 16);
+      tangGeo.rotateZ(Math.PI / 2);
+      const tang = new THREE.Mesh(tangGeo, steelMat);
+      tang.position.set(-0.13, 0, 0);
+      tang.castShadow = true;
+      handlePivot.add(tang);
+
+      const hGeo = new THREE.CapsuleGeometry(0.058, 0.54, 10, 20);
+      hGeo.rotateZ(Math.PI / 2);
+      const handle = new THREE.Mesh(hGeo, woodMat);
+      handle.position.set(-0.56, 0, 0);
+      handle.castShadow = true;
+      handlePivot.add(handle);
+
+      handleGrip = new THREE.Object3D();
+      handleGrip.position.set(-0.62, 0, 0);
+      handlePivot.add(handleGrip);
+
+      g.add(handlePivot);
+    }
+
+    g.userData = { fill, fillMat, lipTip, handleGrip };
     return g;
   }
 
@@ -1484,11 +2196,11 @@
     const steelMat = sharedSteel();
     const woodMat = sharedHandleWood();
 
-    /* Turned walnut grip handle extending from -0.25 (butt end behind palm) through +0.85 */
-    const hGeo = new THREE.CapsuleGeometry(0.056, 1.05, 10, 20);
+    /* Turned walnut grip handle extending from -0.46 (butt peeking cleanly behind fist) through +0.86 */
+    const hGeo = new THREE.CapsuleGeometry(0.056, 1.22, 10, 20);
     hGeo.rotateZ(Math.PI / 2);
     const handle = new THREE.Mesh(hGeo, woodMat);
-    handle.position.set(0.32, 0, 0);
+    handle.position.set(0.20, 0, 0);
     handle.castShadow = true;
     g.add(handle);
 
@@ -1537,12 +2249,17 @@
       metalness: 0.0,
       specularIntensity: 0.18,
     }));
-    /* Handle starts at -0.24 so butt end protrudes naturally behind the closed palm */
-    const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.064, 0.080, 1.78, 28), woodMat);
+    /* Handle extends from -0.48 (rounded butt peeking out pinky edge) to +1.54 */
+    const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.062, 0.076, 1.98, 28), woodMat);
     handle.rotation.z = Math.PI / 2;
-    handle.position.set(0.65, 0, 0);
+    handle.position.set(0.53, 0, 0);
     handle.castShadow = true;
     g.add(handle);
+    const buttCap = new THREE.Mesh(new THREE.SphereGeometry(0.076, 18, 12), woodMat);
+    buttCap.position.set(-0.46, 0, 0);
+    buttCap.scale.set(0.85, 1, 1);
+    buttCap.castShadow = true;
+    g.add(buttCap);
 
     /* Tapered flat spatula paddle */
     const paddleGeo = new THREE.BoxGeometry(0.92, 0.055, 0.44);
@@ -1566,11 +2283,11 @@
       specularIntensity: 0.16,
     }));
 
-    /* Ergonomic turned wooden handle extending from -0.24 (behind palm) to +1.28 */
-    const handleGeo = new THREE.CapsuleGeometry(0.082, 1.36, 12, 24);
+    /* Ergonomic turned wooden handle extending from -0.46 (behind pinky heel) to +1.28 */
+    const handleGeo = new THREE.CapsuleGeometry(0.078, 1.58, 12, 24);
     handleGeo.rotateZ(Math.PI / 2);
     const handle = new THREE.Mesh(handleGeo, handleMat);
-    handle.position.set(0.52, 0, 0);
+    handle.position.set(0.41, 0, 0);
     handle.castShadow = true;
     g.add(handle);
 
@@ -1628,6 +2345,41 @@
     const cut = new THREE.Mesh(new THREE.CircleGeometry(0.41, 48), pulpMat);
     cut.rotation.x = Math.PI / 2;
     g.add(cut);
+
+    /* Open matte pewter citrus-ring holder + long walnut handle so the bright yellow
+       lemon dome stays clearly visible while the hand grips outside the pan rim! */
+    const steelMat = sharedSteel();
+    const woodMat = sharedHandleWood();
+    const pressRing = new THREE.Mesh(new THREE.TorusGeometry(0.41, 0.040, 14, 36), steelMat);
+    pressRing.rotation.x = Math.PI / 2;
+    pressRing.position.y = 0.08;
+    pressRing.castShadow = true;
+    g.add(pressRing);
+
+    const hPivot = new THREE.Group();
+    hPivot.position.set(-0.40, 0.12, 0);
+    hPivot.rotation.z = -0.18;
+
+    const neckGeo = new THREE.CylinderGeometry(0.036, 0.044, 0.72, 14);
+    neckGeo.rotateZ(Math.PI / 2);
+    const neck = new THREE.Mesh(neckGeo, steelMat);
+    neck.position.set(-0.34, 0, 0);
+    neck.castShadow = true;
+    hPivot.add(neck);
+
+    const hGeo = new THREE.CapsuleGeometry(0.058, 0.56, 10, 20);
+    hGeo.rotateZ(Math.PI / 2);
+    const handle = new THREE.Mesh(hGeo, woodMat);
+    handle.position.set(-0.96, 0, 0);
+    handle.castShadow = true;
+    hPivot.add(handle);
+
+    const handleGrip = new THREE.Object3D();
+    handleGrip.position.set(-1.02, 0, 0);
+    hPivot.add(handleGrip);
+    g.add(hPivot);
+
+    g.userData = { handleGrip };
     return g;
   }
 
@@ -2386,35 +3138,55 @@
   }
 
   function buildReusableStreamMesh() {
+    const group = new THREE.Group();
     const geo = new THREE.CylinderGeometry(1, 1, 1, STREAM_RAD_SEGS, STREAM_SEGS, false);
     const mat = new THREE.MeshPhysicalMaterial({
       color: 0xf4c44e,
-      roughness: 0.08,
-      metalness: 0.02,
-      clearcoat: 1.0,
-      clearcoatRoughness: 0.04,
+      roughness: 0.06,
+      metalness: 0.0,
+      clearcoat: 0.92,
+      clearcoatRoughness: 0.05,
       transparent: true,
-      opacity: 0.92,
+      opacity: 0.70,
+      depthWrite: false,
       side: THREE.DoubleSide,
     });
-    const mesh = new THREE.Mesh(geo, mat);
-    mesh.castShadow = true;
-    mesh.frustumCulled = false;
-    return mesh;
+    const ribbon = new THREE.Mesh(geo, mat);
+    /* Never cast a solid black pipe shadow onto the food! */
+    ribbon.castShadow = false;
+    ribbon.receiveShadow = false;
+    ribbon.frustumCulled = false;
+    ribbon.userData.noAO = true;
+    group.add(ribbon);
+
+    /* Glistening 3D liquid droplets breaking off along the lower stream & splashing */
+    const dropGeo = shared('geo:streamDrop', () => new THREE.SphereGeometry(1, 14, 10));
+    const drops = [];
+    for (let i = 0; i < 8; i++) {
+      const dm = new THREE.Mesh(dropGeo, mat);
+      dm.castShadow = false;
+      dm.visible = false;
+      dm.userData.noAO = true;
+      group.add(dm);
+      drops.push(dm);
+    }
+
+    group.userData = { ribbon, mat, drops, noAO: true };
+    return group;
   }
 
-  /** Update a reusable tube mesh in-place along a 3D cubic curve from p0 to p1. */
-  function updateStreamGeometry(mesh, p0, p1, radius0, radius1, k, t, waveAmp) {
-    const geo = mesh.geometry;
+  /**
+   * Update a natural gravity-fed pouring liquid stream (wide flat ribbon at the lip,
+   * steep parabolic free-fall, vena-contracta necking into a thin shimmering filament,
+   * and animated falling liquid droplets — never a rigid horizontal pipe!).
+   */
+  function updateStreamGeometry(streamGroup, p0, p1, radius0, radius1, k, t, waveAmp) {
+    const ribbon = streamGroup.userData.ribbon;
+    const drops = streamGroup.userData.drops;
+    const geo = ribbon.geometry;
     const pos = geo.attributes.position;
     const ringVerts = STREAM_RAD_SEGS + 1;
 
-    /* Smooth downward gravity arc from elevated hand/spout to vessel liquid */
-    const mid = new THREE.Vector3(
-      lerp(p0.x, p1.x, 0.52),
-      lerp(p0.y, p1.y, 0.34) + 0.18,
-      lerp(p0.z, p1.z, 0.52)
-    );
     const endNow = new THREE.Vector3();
     const curPt = new THREE.Vector3();
     const nextPt = new THREE.Vector3();
@@ -2423,25 +3195,31 @@
     const side = new THREE.Vector3();
     const binorm = new THREE.Vector3();
 
+    /* True Newtonian gravity parabolic free-fall: gentle horizontal lip velocity (u^0.75)
+       coupled with steep downward 1/2*g*t^2 drop (u^1.75) so liquid falls naturally! */
     const evalCurve = (u, out) => {
-      const m = 1 - u;
+      const uh = Math.pow(u, 0.78);
+      const uv = Math.pow(u, 1.72);
       out.set(
-        m * m * p0.x + 2 * m * u * mid.x + u * u * p1.x,
-        m * m * p0.y + 2 * m * u * mid.y + u * u * p1.y,
-        m * m * p0.z + 2 * m * u * mid.z + u * u * p1.z
+        lerp(p0.x, p1.x, uh),
+        lerp(p0.y, p1.y, uv),
+        lerp(p0.z, p1.z, uh)
       );
       if (waveAmp > 0) {
-        const w = Math.sin(u * 14 - t * 18) * waveAmp * Math.sin(u * Math.PI);
+        const w = Math.sin(u * 16 - t * 22) * waveAmp * Math.sin(u * Math.PI);
         out.z += w;
+        out.x += Math.cos(u * 13 - t * 19) * waveAmp * 0.6 * Math.sin(u * Math.PI);
       }
       return out;
     };
 
+    /* Continuous liquid ribbon covers top ~82% of fall before breaking into droplets */
+    const ribbonSpan = clamp(k, 0.02, 1) * 0.86;
     for (let j = 0; j <= STREAM_SEGS; j++) {
       const frac = j / STREAM_SEGS;
-      const u = frac * clamp(k, 0.02, 1);
+      const u = frac * ribbonSpan;
       evalCurve(u, curPt);
-      evalCurve(Math.min(1, u + 0.02), nextPt);
+      evalCurve(Math.min(1, u + 0.025), nextPt);
       tangent.subVectors(nextPt, curPt).normalize();
       if (tangent.lengthSq() < 0.0001) tangent.set(0, -1, 0);
 
@@ -2450,14 +3228,19 @@
       side.normalize();
       binorm.crossVectors(tangent, side).normalize();
 
-      /* Subtle necking + organic liquid pulse along stream */
-      const pulse = 1 + 0.08 * Math.sin(u * 18 - t * 22);
-      const rad = lerp(radius0, radius1, frac) * pulse;
+      /* Vena-contracta fluid taper: wide thin sheet at lip -> slender breaking filament */
+      const pinch = Math.pow(frac, 0.58);
+      const pulse = 1 + 0.14 * Math.sin(u * 24 - t * 28) * frac;
+      const tailPinch = frac > 0.82 ? Math.sqrt(Math.max(0.02, 1 - (frac - 0.82) / 0.18)) : 1.0;
+      const baseR = lerp(radius0, radius1, pinch) * pulse * tailPinch;
+      /* Flatten into a thin pouring sheet near lip (u~0), rounding into filament below */
+      const sheetWide = lerp(1.30, 1.0, Math.min(1, frac * 2.2));
+      const sheetThin = lerp(0.40, 0.95, Math.min(1, frac * 2.2));
 
       for (let i = 0; i <= STREAM_RAD_SEGS; i++) {
         const ang = (i / STREAM_RAD_SEGS) * TAU;
-        const ca = Math.cos(ang) * rad;
-        const sa = Math.sin(ang) * rad;
+        const ca = Math.cos(ang) * baseR * sheetWide;
+        const sa = Math.sin(ang) * baseR * sheetThin;
         const idx = j * ringVerts + i;
         if (idx < pos.count) {
           pos.setXYZ(
@@ -2470,7 +3253,6 @@
       }
     }
 
-    /* Collapse top & bottom cap rings cleanly onto endpoints */
     evalCurve(0, endNow);
     const bodyVerts = (STREAM_SEGS + 1) * ringVerts;
     for (let idx = bodyVerts; idx < pos.count; idx++) {
@@ -2479,6 +3261,25 @@
 
     pos.needsUpdate = true;
     geo.computeVertexNormals();
+
+    /* Animate glistening falling & splashing liquid droplets along the lower half of the pour */
+    for (let d = 0; d < drops.length; d++) {
+      const dm = drops[d];
+      if (k < 0.25) { dm.visible = false; continue; }
+      const phase = ((t * 3.6 + d / drops.length) % 1);
+      const uDrop = lerp(0.48, 1.0, phase) * clamp(k, 0.05, 1);
+      evalCurve(uDrop, curPt);
+      const jitterA = hash(910 + d * 7.3) * TAU + t * 2.1;
+      const spread = phase * radius0 * 1.35;
+      dm.visible = true;
+      dm.position.set(
+        curPt.x + Math.cos(jitterA) * spread,
+        curPt.y + (phase > 0.88 ? (phase - 0.88) * 0.45 : 0),
+        curPt.z + Math.sin(jitterA) * spread
+      );
+      const dr = radius1 * (0.68 + 0.45 * hash(950 + d)) * (1 - phase * 0.28);
+      dm.scale.set(dr * 0.88, dr * 1.35, dr * 0.88);
+    }
   }
 
   /**
@@ -3177,7 +3978,7 @@
   }
   function ensureChutneyBowl() {
     if (!chutneyBowlMesh) {
-      chutneyBowlMesh = buildSteelKatori();
+      chutneyBowlMesh = buildSteelKatori(false);
       chutneyBowlMesh.userData.fillMat.color.setHex(0xf3efe2);
       addContactShadow(chutneyBowlMesh, 0.34, 0.5);
       scene.add(chutneyBowlMesh);
@@ -3484,6 +4285,133 @@
 
   const _handTmpA = new THREE.Vector3();
   const _handTmpB = new THREE.Vector3();
+  const _handTmpC = new THREE.Vector3();
+  const _boneEuler = new THREE.Euler(0, 0, 0, 'XYZ');
+  const _boneQuat = new THREE.Quaternion();
+
+  /** Apply an anatomical local-space bone rotation delta on top of the GLB bind pose. */
+  function setSkinnedBone(boneMap, name, flexX, spreadY, rollZ) {
+    const b = boneMap[name];
+    if (!b || !b.userData.bindQuat) return;
+    _boneEuler.set(flexX || 0, spreadY || 0, rollZ || 0, 'XYZ');
+    _boneQuat.setFromEuler(_boneEuler);
+    b.quaternion.copy(b.userData.bindQuat).multiply(_boneQuat);
+  }
+
+  /**
+   * Pose all 25 bones of the MIT-licensed SkinnedMesh right hand (including real
+   * metacarpal palm cupping, 3-joint finger curls, and anatomical thumb saddle opposition!).
+   * WebXR bone local convention: flexX < 0 curls toward palm; spreadY fans laterally; rollZ twists.
+   */
+  function poseSkinnedHand(boneMap, pose, opts) {
+    /* Reset wrist & metacarpals first */
+    const fNames = ['index', 'middle', 'ring', 'pinky'];
+    setSkinnedBone(boneMap, 'wrist', 0, 0, 0);
+    for (const fn of fNames) {
+      setSkinnedBone(boneMap, `${fn}-finger-metacarpal`, 0, 0, 0);
+      setSkinnedBone(boneMap, `${fn}-finger-phalanx-proximal`, 0, 0, 0);
+      setSkinnedBone(boneMap, `${fn}-finger-phalanx-intermediate`, 0, 0, 0);
+      setSkinnedBone(boneMap, `${fn}-finger-phalanx-distal`, 0, 0, 0);
+    }
+    setSkinnedBone(boneMap, 'thumb-metacarpal', 0, 0, 0);
+    setSkinnedBone(boneMap, 'thumb-phalanx-proximal', 0, 0, 0);
+    setSkinnedBone(boneMap, 'thumb-phalanx-distal', 0, 0, 0);
+
+    if (pose === 'kettle') {
+      /* Firm hammer-fist around vertical D-handle bar; keep wrist neutral so forearm seam stays seamless */
+      const mcps = [-1.18, -1.26, -1.32, -1.36];
+      const pips = [-1.42, -1.48, -1.50, -1.46];
+      const dips = [-0.96, -1.04, -1.06, -1.02];
+      const metaCup = [0, -0.02, -0.08, -0.16];
+      for (let i = 0; i < 4; i++) {
+        const fn = fNames[i];
+        setSkinnedBone(boneMap, `${fn}-finger-metacarpal`, metaCup[i], 0, 0);
+        setSkinnedBone(boneMap, `${fn}-finger-phalanx-proximal`, mcps[i], 0, 0);
+        setSkinnedBone(boneMap, `${fn}-finger-phalanx-intermediate`, pips[i], 0, 0);
+        setSkinnedBone(boneMap, `${fn}-finger-phalanx-distal`, dips[i], 0, 0);
+      }
+      setSkinnedBone(boneMap, 'thumb-metacarpal', -0.42, 0.24, 0.18);
+      setSkinnedBone(boneMap, 'thumb-phalanx-proximal', -0.48, 0.08, 0);
+      setSkinnedBone(boneMap, 'thumb-phalanx-distal', -0.52, 0, 0);
+    } else if (pose === 'utensil' || pose === 'grip') {
+      /* Natural chef diagonal-palm grip: metacarpals cup the wooden handle, 4 fingers wrap
+         snugly perpendicular around the shaft, thumb presses firmly onto upper-radial side! */
+      const mcps = [-1.06, -1.22, -1.30, -1.36];
+      const pips = [-1.32, -1.46, -1.50, -1.46];
+      const dips = [-0.90, -1.06, -1.10, -1.04];
+      const spreads = [0.06, 0.01, -0.03, -0.07];
+      const metaCup = [0, -0.03, -0.10, -0.18];
+      for (let i = 0; i < 4; i++) {
+        const fn = fNames[i];
+        setSkinnedBone(boneMap, `${fn}-finger-metacarpal`, metaCup[i], 0, 0);
+        setSkinnedBone(boneMap, `${fn}-finger-phalanx-proximal`, mcps[i], spreads[i], 0);
+        setSkinnedBone(boneMap, `${fn}-finger-phalanx-intermediate`, pips[i], 0, 0);
+        setSkinnedBone(boneMap, `${fn}-finger-phalanx-distal`, dips[i], 0, 0);
+      }
+      setSkinnedBone(boneMap, 'thumb-metacarpal', -0.46, 0.22, 0.20);
+      setSkinnedBone(boneMap, 'thumb-phalanx-proximal', -0.42, 0.06, 0);
+      setSkinnedBone(boneMap, 'thumb-phalanx-distal', -0.48, 0, 0);
+    } else if (pose === 'pinch') {
+      /* Graceful culinary seasoning pinch: thumb & index/middle pads converge and rub open
+         while ring & pinky tuck naturally in an organic cascade! */
+      const op = clamp(opts.open != null ? opts.open : 0.35, 0, 1);
+
+      setSkinnedBone(boneMap, 'index-finger-phalanx-proximal', lerp(-0.66, -0.40, op), -0.05, 0);
+      setSkinnedBone(boneMap, 'index-finger-phalanx-intermediate', lerp(-0.90, -0.50, op), 0, 0);
+      setSkinnedBone(boneMap, 'index-finger-phalanx-distal', lerp(-0.58, -0.28, op), 0, 0);
+
+      setSkinnedBone(boneMap, 'middle-finger-phalanx-proximal', lerp(-0.74, -0.48, op), 0, 0);
+      setSkinnedBone(boneMap, 'middle-finger-phalanx-intermediate', lerp(-0.96, -0.58, op), 0, 0);
+      setSkinnedBone(boneMap, 'middle-finger-phalanx-distal', lerp(-0.60, -0.34, op), 0, 0);
+
+      setSkinnedBone(boneMap, 'ring-finger-metacarpal', -0.08, 0, 0);
+      setSkinnedBone(boneMap, 'ring-finger-phalanx-proximal', -0.98, -0.04, 0);
+      setSkinnedBone(boneMap, 'ring-finger-phalanx-intermediate', -1.16, 0, 0);
+      setSkinnedBone(boneMap, 'ring-finger-phalanx-distal', -0.78, 0, 0);
+
+      setSkinnedBone(boneMap, 'pinky-finger-metacarpal', -0.14, 0, 0);
+      setSkinnedBone(boneMap, 'pinky-finger-phalanx-proximal', -1.14, -0.08, 0);
+      setSkinnedBone(boneMap, 'pinky-finger-phalanx-intermediate', -1.24, 0, 0);
+      setSkinnedBone(boneMap, 'pinky-finger-phalanx-distal', -0.82, 0, 0);
+
+      setSkinnedBone(boneMap, 'thumb-metacarpal', lerp(-0.58, -0.38, op), lerp(0.36, 0.22, op), 0.34);
+      setSkinnedBone(boneMap, 'thumb-phalanx-proximal', lerp(-0.46, -0.26, op), 0.08, 0);
+      setSkinnedBone(boneMap, 'thumb-phalanx-distal', lerp(-0.48, -0.24, op), 0, 0);
+    } else if (pose === 'squeeze') {
+      /* Firm curved citrus squeeze: cupped palm & all 5 digits press inward around yellow lemon dome */
+      const sq = clamp(opts.squeeze || 0, 0, 1);
+      const spreads = [0.14, 0.04, -0.05, -0.14];
+      const metaCup = [0, -0.03, -0.09, -0.16];
+      for (let i = 0; i < 4; i++) {
+        const fn = fNames[i];
+        setSkinnedBone(boneMap, `${fn}-finger-metacarpal`, metaCup[i], 0, 0);
+        setSkinnedBone(boneMap, `${fn}-finger-phalanx-proximal`, -0.56 - sq * 0.24, spreads[i], 0);
+        setSkinnedBone(boneMap, `${fn}-finger-phalanx-intermediate`, -0.80 - sq * 0.24, 0, 0);
+        setSkinnedBone(boneMap, `${fn}-finger-phalanx-distal`, -0.54 - sq * 0.18, 0, 0);
+      }
+      setSkinnedBone(boneMap, 'thumb-metacarpal', -0.44 - sq * 0.16, 0.18 + sq * 0.14, 0.26);
+      setSkinnedBone(boneMap, 'thumb-phalanx-proximal', -0.38 - sq * 0.16, 0.04, 0);
+      setSkinnedBone(boneMap, 'thumb-phalanx-distal', -0.42 - sq * 0.16, 0, 0);
+    } else {
+      /* 'cup': C-clamp cradle around the outer rear wall of the katori — thumb braces outer rim
+         lip while curved fingers support the exterior bowl belly cleanly with zero fingers inside! */
+      const mcps = [-0.46, -0.56, -0.68, -0.80];
+      const pips = [-0.64, -0.74, -0.86, -0.92];
+      const dips = [-0.44, -0.50, -0.56, -0.58];
+      const spreads = [0.08, 0.02, -0.04, -0.10];
+      const metaCup = [0, -0.02, -0.06, -0.12];
+      for (let i = 0; i < 4; i++) {
+        const fn = fNames[i];
+        setSkinnedBone(boneMap, `${fn}-finger-metacarpal`, metaCup[i], 0, 0);
+        setSkinnedBone(boneMap, `${fn}-finger-phalanx-proximal`, mcps[i], spreads[i], 0);
+        setSkinnedBone(boneMap, `${fn}-finger-phalanx-intermediate`, pips[i], 0, 0);
+        setSkinnedBone(boneMap, `${fn}-finger-phalanx-distal`, dips[i], 0, 0);
+      }
+      setSkinnedBone(boneMap, 'thumb-metacarpal', -0.24, 0.14, 0.18);
+      setSkinnedBone(boneMap, 'thumb-phalanx-proximal', -0.28, 0.06, 0);
+      setSkinnedBone(boneMap, 'thumb-phalanx-distal', -0.36, 0, 0);
+    }
+  }
 
   function placeHand(x, y, ang, s, opts) {
     if (!frame.active || frame.handCount >= handPool.length) return null;
@@ -3491,91 +4419,94 @@
     const h = handPool[frame.handCount++];
     const p = mapPt(x, y);
     const yH = opts.y != null ? opts.y : 2.35;
-    const sc = (s / 104) * p.sx;
+    /* True-to-life adult hand scale relative to 28-30cm kadhai & clay bowl */
+    const sc = (s / 104) * p.sx * (opts.scaleMul != null ? opts.scaleMul : (h.userData.isSkinned ? 1.18 : 1.28));
     const pose = opts.pose || 'cup';
 
-    /* Default ergonomic pronation roll so hands never look like flat horizontal paddles */
-    const defaultRoll = pose === 'kettle' ? -1.12
-      : pose === 'utensil' || pose === 'grip' ? -0.78
-      : pose === 'pinch' ? -0.80
-      : pose === 'squeeze' ? -0.42
-      : -0.56; // 'cup'
+    /* True right-hand positive forearm roll (+roll lifts radial/-Z thumb UP toward camera
+       and turns ulnar/+Z pinky edge down toward table — matching natural human wrist posture!) */
+    const defaultRoll = pose === 'kettle' ? 1.24
+      : pose === 'utensil' || pose === 'grip' ? 0.34
+      : pose === 'pinch' ? 0.36
+      : pose === 'squeeze' ? 0.24
+      : 0.38; // 'cup'
     const roll = opts.roll != null ? opts.roll : defaultRoll;
-    const pitch = opts.pitch != null ? opts.pitch : -0.16;
+    const pitch = opts.pitch != null ? opts.pitch : -0.18;
     const yaw = opts.yaw != null ? opts.yaw : -ang;
 
     h.visible = true;
-    /* 'YZX' order: 1) aim arm horizontally (Y), 2) tilt down toward vessel (Z), 3) roll around forearm axis (X) */
+    /* 'YZX' order: 1) aim forearm horizontally (Y), 2) tilt wrist down (Z), 3) pronate/supinate (X) */
     h.rotation.order = 'YZX';
     h.rotation.set(roll, yaw, pitch);
     h.scale.setScalar(sc);
     h.position.set(p.x, yH, p.z);
 
-    /* Multi-joint phalanx poses (mcp -> pip -> dip + 2-joint opposable thumb) */
-    const fgs = h.userData.fingers;
-    const cmc = h.userData.thumbCmc;
-    const tip = h.userData.thumbIp;
-
-    if (pose === 'kettle') {
-      /* Tight cylindrical fist around vertical rear D-handle bar; thumb braced on top */
-      for (let i = 0; i < 4; i++) {
-        fgs[i].mcp.rotation.set(0, fgs[i].baseSpread * 0.2, -1.05 - i * 0.04);
-        fgs[i].pip.rotation.set(0, 0, -1.28);
-        fgs[i].dip.rotation.set(0, 0, -0.88);
-      }
-      cmc.rotation.set(0.35, -0.18, -0.14);
-      tip.rotation.set(0, 0.36, -0.28);
-    } else if (pose === 'utensil' || pose === 'grip') {
-      /* Ergonomic chef handle grip: index guides collar, mid/ring/pinky wrap under shaft, thumb rests along top */
-      const mcpCurls = [-0.62, -0.88, -0.98, -1.06];
-      const pipCurls = [-0.95, -1.18, -1.24, -1.22];
-      const dipCurls = [-0.62, -0.82, -0.86, -0.86];
-      for (let i = 0; i < 4; i++) {
-        fgs[i].mcp.rotation.set(0, fgs[i].baseSpread * 0.3, mcpCurls[i]);
-        fgs[i].pip.rotation.set(0, 0, pipCurls[i]);
-        fgs[i].dip.rotation.set(0, 0, dipCurls[i]);
-      }
-      cmc.rotation.set(0.32, 0.14, -0.22);
-      tip.rotation.set(0, 0.28, -0.18);
-    } else if (pose === 'pinch') {
-      /* Culinary seasoning pinch: thumb & index/middle pads meet and rub open; ring/pinky cascade-curled */
-      const op = clamp(opts.open != null ? opts.open : 0.35, 0, 1);
-      fgs[0].mcp.rotation.set(0, 0.04, lerp(-0.50, -0.32, op));
-      fgs[0].pip.rotation.set(0, 0, lerp(-0.76, -0.46, op));
-      fgs[0].dip.rotation.set(0, 0, lerp(-0.48, -0.28, op));
-
-      fgs[1].mcp.rotation.set(0, 0.02, lerp(-0.56, -0.38, op));
-      fgs[1].pip.rotation.set(0, 0, lerp(-0.82, -0.52, op));
-      fgs[1].dip.rotation.set(0, 0, lerp(-0.52, -0.32, op));
-
-      fgs[2].mcp.rotation.set(0, fgs[2].baseSpread * 0.5, -0.82);
-      fgs[2].pip.rotation.set(0, 0, -1.04);
-      fgs[2].dip.rotation.set(0, 0, -0.72);
-
-      fgs[3].mcp.rotation.set(0, fgs[3].baseSpread * 0.6, -0.96);
-      fgs[3].pip.rotation.set(0, 0, -1.12);
-      fgs[3].dip.rotation.set(0, 0, -0.78);
-
-      cmc.rotation.set(0.28, lerp(0.16, -0.10, op), lerp(-0.34, -0.20, op));
-      tip.rotation.set(0, lerp(0.38, 0.18, op), -0.20);
-    } else if (pose === 'squeeze') {
-      const sq = clamp(opts.squeeze || 0, 0, 1);
-      for (let i = 0; i < 4; i++) {
-        fgs[i].mcp.rotation.set(0, fgs[i].baseSpread * 0.85, -0.52 - sq * 0.22);
-        fgs[i].pip.rotation.set(0, 0, -0.74 - sq * 0.24);
-        fgs[i].dip.rotation.set(0, 0, -0.48 - sq * 0.18);
-      }
-      cmc.rotation.set(0.22, -0.24 + sq * 0.14, -0.36 - sq * 0.14);
-      tip.rotation.set(0, 0.42 + sq * 0.16, -0.24);
+    if (h.userData.isSkinned) {
+      poseSkinnedHand(h.userData.boneMap, pose, opts);
     } else {
-      /* 'cup': fingers curl underneath the outer katori base while thumb braces the outer rear wall */
-      for (let i = 0; i < 4; i++) {
-        fgs[i].mcp.rotation.set(0, fgs[i].baseSpread * 0.55, -0.56 - i * 0.05);
-        fgs[i].pip.rotation.set(0, 0, -0.82 - i * 0.04);
-        fgs[i].dip.rotation.set(0, 0, -0.54);
+      /* Fallback procedural phalanx poses */
+      const fgs = h.userData.fingers;
+      const cmc = h.userData.thumbCmc;
+      const tip = h.userData.thumbIp;
+
+      if (pose === 'kettle') {
+        for (let i = 0; i < 4; i++) {
+          fgs[i].mcp.rotation.set(0, fgs[i].baseSpread * 0.15, -1.24 - i * 0.04);
+          fgs[i].pip.rotation.set(0, 0, -1.48);
+          fgs[i].dip.rotation.set(0, 0, -1.06);
+        }
+        cmc.rotation.set(-0.58, -0.22, -0.24);
+        tip.rotation.set(0, -0.16, -0.54);
+      } else if (pose === 'utensil' || pose === 'grip') {
+        const mcpCurls = [-1.18, -1.28, -1.34, -1.38];
+        const pipCurls = [-1.40, -1.52, -1.54, -1.50];
+        const dipCurls = [-0.98, -1.12, -1.14, -1.10];
+        const spreads  = [ 0.04,  0.01, -0.02, -0.05];
+        for (let i = 0; i < 4; i++) {
+          fgs[i].mcp.rotation.set(0, spreads[i], mcpCurls[i]);
+          fgs[i].pip.rotation.set(0, 0, pipCurls[i]);
+          fgs[i].dip.rotation.set(0, 0, dipCurls[i]);
+        }
+        cmc.rotation.set(-0.56, -0.24, -0.18);
+        tip.rotation.set(0, -0.20, -0.52);
+      } else if (pose === 'pinch') {
+        const op = clamp(opts.open != null ? opts.open : 0.35, 0, 1);
+        fgs[0].mcp.rotation.set(0, -0.06, lerp(-0.58, -0.34, op));
+        fgs[0].pip.rotation.set(0, 0, lerp(-0.90, -0.48, op));
+        fgs[0].dip.rotation.set(0, 0, lerp(-0.56, -0.26, op));
+        fgs[1].mcp.rotation.set(0, -0.02, lerp(-0.66, -0.42, op));
+        fgs[1].pip.rotation.set(0, 0, lerp(-0.94, -0.56, op));
+        fgs[1].dip.rotation.set(0, 0, lerp(-0.58, -0.32, op));
+        fgs[2].mcp.rotation.set(0, fgs[2].baseSpread * 0.5, -0.92);
+        fgs[2].pip.rotation.set(0, 0, -1.14);
+        fgs[2].dip.rotation.set(0, 0, -0.76);
+        fgs[3].mcp.rotation.set(0, fgs[3].baseSpread * 0.6, -1.08);
+        fgs[3].pip.rotation.set(0, 0, -1.20);
+        fgs[3].dip.rotation.set(0, 0, -0.80);
+        cmc.rotation.set(-0.96, lerp(-0.34, -0.14, op), lerp(-0.46, -0.28, op));
+        tip.rotation.set(0, -0.14, lerp(-0.46, -0.22, op));
+      } else if (pose === 'squeeze') {
+        const sq = clamp(opts.squeeze || 0, 0, 1);
+        for (let i = 0; i < 4; i++) {
+          fgs[i].mcp.rotation.set(0, fgs[i].baseSpread * 1.15, -0.56 - sq * 0.24);
+          fgs[i].pip.rotation.set(0, 0, -0.80 - sq * 0.24);
+          fgs[i].dip.rotation.set(0, 0, -0.52 - sq * 0.18);
+        }
+        cmc.rotation.set(-0.84, 0.14 - sq * 0.18, -0.40 - sq * 0.16);
+        tip.rotation.set(0, -0.18, -0.46 - sq * 0.16);
+      } else {
+        const mcpCurls = [-0.42, -0.52, -0.66, -0.78];
+        const pipCurls = [-0.62, -0.72, -0.84, -0.90];
+        const dipCurls = [-0.42, -0.48, -0.54, -0.56];
+        const spreads  = [-0.08, -0.01,  0.04,  0.08];
+        for (let i = 0; i < 4; i++) {
+          fgs[i].mcp.rotation.set(0, spreads[i], mcpCurls[i]);
+          fgs[i].pip.rotation.set(0, 0, pipCurls[i]);
+          fgs[i].dip.rotation.set(0, 0, dipCurls[i]);
+        }
+        cmc.rotation.set(-0.64, 0.24, -0.16);
+        tip.rotation.set(0, -0.24, -0.38);
       }
-      cmc.rotation.set(0.24, -0.28, -0.08);
-      tip.rotation.set(0, 0.34, -0.14);
     }
 
     /* Optional exact world-space grip target: shifts hand so gripSocket lands right on target! */
@@ -3590,32 +4521,55 @@
     return { h, p, sc, yH };
   }
 
+  /** Ensure any hand grip target stays safely elevated above & clear of the cooking vessel rim. */
+  function ensureGripClearsVessel(v, gripPos, minMarginY) {
+    if (!v) return gripPos;
+    const dx = gripPos.x - v.x;
+    const dz = gripPos.z - v.z;
+    const dist = Math.hypot(dx, dz);
+    /* Within outer rim + handle zone (1.32 * v.r), lift grip cleanly above vessel rim! */
+    if (dist < v.r * 1.32) {
+      const reqY = v.rimY + (minMarginY != null ? minMarginY : 0.56);
+      if (gripPos.y < reqY) gripPos.y = reqY;
+    }
+    return gripPos;
+  }
+
   function onHandBowl(wx0, wy0, ang, s, o) {
     if (!frame.active || frame.katoriCount >= katoriPool.length) return;
     o = o || {};
     const tip = o.tip || 0;
-    const reach = o.reach || 1.04;
+    /* Advance the handled pouring pan slightly inward over the vessel so liquid drops
+       naturally downward while the long walnut handle keeps the hand outside the rim! */
+    const reach = (o.reach || 1.04) * 1.32;
     const bx = wx0 + Math.cos(ang) * reach * s;
     const by = wy0 + Math.sin(ang) * reach * s;
 
     const kat = katoriPool[frame.katoriCount++];
     const bp = mapPt(bx, by);
-    const katSc = (s / 104) * bp.sx * 1.12;
-    const katY = 2.24 - tip * 0.16;
+    const katSc = (s / 104) * bp.sx * 1.08;
+    const v = frame.activeVessel;
+    const minBowlY = v ? v.rimY + 0.58 : 2.18;
+    const katY = Math.max(minBowlY, 2.28 - tip * 0.14);
     kat.visible = true;
     kat.position.set(bp.x, katY, bp.z);
-    /* Tilt bowl forward around local Z axis toward the vessel center */
-    kat.rotation.set(0, -ang, -tip * 0.72);
+    /* Tilt handled tadka/pouring pan forward around local Z axis toward the vessel center */
+    kat.rotation.set(0, -ang, -tip * 0.66);
     kat.scale.setScalar(katSc);
     kat.updateMatrixWorld(true);
 
-    /* Cradle katori from its rear-lower outer wall: fingers support underneath the base while
-       thumb braces the outer rear wall — leaving the open katori mouth 100% unobstructed! */
-    _handTmpB.set(-0.74, 0.02, -0.06).applyMatrix4(kat.matrixWorld);
+    /* Hand grips the turned walnut handle well outside and above the cooking vessel rim! */
+    if (kat.userData.handleGrip) {
+      kat.userData.handleGrip.getWorldPosition(_handTmpB);
+    } else {
+      _handTmpB.set(-1.15, 0.45, 0).applyMatrix4(kat.matrixWorld);
+    }
+    ensureGripClearsVessel(v, _handTmpB, 0.62);
     placeHand(wx0, wy0, ang, s, {
-      roll: -1.06,
-      pitch: -0.05 - tip * 0.24,
-      pose: 'cup',
+      yaw: -ang - 0.56,
+      roll: 0.36,
+      pitch: -0.14 - tip * 0.28,
+      pose: 'utensil',
       gripTarget: _handTmpB,
     });
 
@@ -3640,7 +4594,7 @@
     const kx = wx0 + Math.cos(ang) * reach * s;
     const ky = wy0 + Math.sin(ang) * reach * s;
 
-    /* Place kettle first, then lock hand's closed fist directly around its rear D-handle bar! */
+    /* Place kettle first, then lock right hand's neutral hammer fist snugly around its rear D-handle bar! */
     const kt = kettlePool[frame.kettleCount++];
     const kp = mapPt(kx, ky);
     kt.visible = true;
@@ -3649,9 +4603,11 @@
     kt.scale.setScalar((s / 104) * kp.sx * 1.06);
     kt.updateMatrixWorld(true);
 
-    kt.userData.handleGrip.getWorldPosition(_handTmpB);
+    _handTmpB.set(-0.96, 0.52, 0).applyMatrix4(kt.matrixWorld);
     placeHand(wx0, wy0, ang, s, {
-      pitch: -0.22,
+      yaw: -ang - 0.38,
+      roll: 1.24,
+      pitch: -0.16 - tip * 0.14,
       pose: 'kettle',
       gripTarget: _handTmpB,
     });
@@ -3703,8 +4659,8 @@
     const tipY2d = wy0 + Math.sin(ang) * reach * s;
     const pTip = mapPt(tipX2d, tipY2d);
     const pHand = mapPt(wx0, wy0);
-    const handX = lerp(pHand.x, pTip.x, 0.16);
-    const handZ = lerp(pHand.z, pTip.z, 0.16);
+    const handX = lerp(pHand.x, pTip.x, 0.20);
+    const handZ = lerp(pHand.z, pTip.z, 0.20);
     const baseHandY = stirring ? 1.98 : 2.26 - tip * 0.14;
     const handY = stirring ? computeRimClearHandY(v, pTip, tipY, handX, handZ, baseHandY) : baseHandY;
 
@@ -3712,14 +4668,19 @@
     const dy = tipY - (handY - 0.16);
     const dz = pTip.z - handZ;
     const horiz = Math.hypot(dx, dz) || 0.01;
-    const yaw = -Math.atan2(dz, dx);
+    const toolYaw = -Math.atan2(dz, dx);
     const toolPitch = Math.atan2(dy, horiz);
 
+    /* Natural overhand diagonal chef grip: broad dorsal hand visible from above,
+       4 fingers wrapped tightly UNDER walnut shaft & thumb opposed along near edge! */
+    _handTmpC.set(handX, handY - 0.16, handZ);
     const placed = placeHand(handX / S + 540, handZ / S + 540, ang, s, {
       y: handY,
-      yaw,
-      pitch: clamp(toolPitch * 0.58, -0.42, -0.10),
+      yaw: toolYaw - 0.64,
+      roll: stirring ? 0.32 : 0.44 - tip * 0.36,
+      pitch: clamp(toolPitch * 0.45, -0.34, -0.10),
       pose: 'utensil',
+      gripTarget: _handTmpC,
     });
     if (!placed) return;
 
@@ -3758,22 +4719,25 @@
     const tipY2d = wy0 + Math.sin(ang) * reach * s;
     const pTip = mapPt(tipX2d, tipY2d);
     const pHand = mapPt(wx0, wy0);
-    const handX = lerp(pHand.x, pTip.x, 0.20);
-    const handZ = lerp(pHand.z, pTip.z, 0.20);
+    const handX = lerp(pHand.x, pTip.x, 0.24);
+    const handZ = lerp(pHand.z, pTip.z, 0.24);
     const handY = computeRimClearHandY(v, pTip, tipY, handX, handZ, 2.02);
 
     const dx = pTip.x - handX;
     const dy = tipY - (handY - 0.16);
     const dz = pTip.z - handZ;
     const horiz = Math.hypot(dx, dz) || 0.01;
-    const yaw = -Math.atan2(dz, dx);
+    const toolYaw = -Math.atan2(dz, dx);
     const toolPitch = Math.atan2(dy, horiz);
 
+    _handTmpC.set(handX, handY - 0.16, handZ);
     const placed = placeHand(handX / S + 540, handZ / S + 540, ang, s, {
       y: handY,
-      yaw,
-      pitch: clamp(toolPitch * 0.62, -0.58, -0.14),
+      yaw: toolYaw - 0.66,
+      roll: 0.34,
+      pitch: clamp(toolPitch * 0.46, -0.40, -0.14),
       pose: 'utensil',
+      gripTarget: _handTmpC,
     });
     if (!placed) return;
 
@@ -3807,17 +4771,18 @@
     const pTip = mapPt(tipX2d, tipY2d);
     const pHand = mapPt(wx0, wy0);
 
-    const handX = lerp(pHand.x, pTip.x, 0.26);
-    const handZ = lerp(pHand.z, pTip.z, 0.26);
+    const handX = lerp(pHand.x, pTip.x, 0.28);
+    const handZ = lerp(pHand.z, pTip.z, 0.28);
     const handY = computeRimClearHandY(v, pTip, tipY, handX, handZ, 2.04);
 
     const dx = pTip.x - handX;
     const dy = tipY - (handY - 0.16);
     const dz = pTip.z - handZ;
     const horiz = Math.hypot(dx, dz) || 0.01;
-    const yaw = -Math.atan2(dz, dx);
+    const toolYaw = -Math.atan2(dz, dx);
     const toolPitch = Math.atan2(dy, horiz);
 
+    _handTmpC.set(handX, handY - 0.16, handZ);
     const placed = placeHand(
       handX / S + 540,
       handZ / S + 540,
@@ -3825,9 +4790,11 @@
       s,
       {
         y: handY,
-        yaw,
-        pitch: clamp(toolPitch * 0.60, -0.45, -0.16),
+        yaw: toolYaw - 0.66,
+        roll: 0.40,
+        pitch: clamp(toolPitch * 0.45, -0.38, -0.14),
         pose: 'utensil',
+        gripTarget: _handTmpC,
       }
     );
     if (!placed) return;
@@ -3854,15 +4821,26 @@
   function onHandPinch(wx0, wy0, ang, s, o) {
     if (!frame.active) return;
     o = o || {};
+    const v = frame.activeVessel;
+    const pinchY = Math.max(2.60, v ? v.rimY + 1.05 : 2.60);
     const placed = placeHand(wx0, wy0, ang, s, {
-      y: 2.38,
-      pitch: -0.26,
+      y: pinchY,
+      yaw: -ang - 0.38,
+      roll: 0.36,
+      pitch: -0.28,
       open: o.open != null ? o.open : 0.4,
       pose: 'pinch',
     });
     if (placed) {
+      /* Compute live pinch origin right between actual index and thumb fingertips! */
       const pt = new THREE.Vector3();
-      placed.h.userData.pinchTip.getWorldPosition(pt);
+      if (placed.h.userData.idxTip && placed.h.userData.thTip) {
+        placed.h.userData.idxTip.getWorldPosition(_handTmpA);
+        placed.h.userData.thTip.getWorldPosition(_handTmpB);
+        pt.addVectors(_handTmpA, _handTmpB).multiplyScalar(0.5);
+      } else {
+        placed.h.userData.pinchTip.getWorldPosition(pt);
+      }
       frame.activePinchPos = pt;
     }
   }
@@ -3871,23 +4849,34 @@
     if (!frame.active || frame.lemonHandCount >= lemonHandPool.length) return;
     o = o || {};
     const squeeze = o.squeeze || 0;
-    const lx = wx0 + Math.cos(ang) * 0.62 * s;
-    const ly = wy0 + Math.sin(ang) * 0.62 * s;
+    /* Advance handled citrus press over pan so lemon sprays into food while hand stays outside rim! */
+    const lx = wx0 + Math.cos(ang) * 1.15 * s;
+    const ly = wy0 + Math.sin(ang) * 1.15 * s;
     const lp = mapPt(lx, ly);
+    const v = frame.activeVessel;
+    const lemY = Math.max(2.24, v ? v.rimY + 0.62 : 2.24);
 
     const lm = lemonHandPool[frame.lemonHandCount++];
     lm.visible = true;
-    lm.position.set(lp.x, 2.20, lp.z);
-    lm.rotation.set(0.12, -ang, 0.06);
+    lm.position.set(lp.x, lemY, lp.z);
+    lm.rotation.set(0.06, -ang, -squeeze * 0.14);
     const sq = 1 - squeeze * 0.15;
-    lm.scale.setScalar((s / 104) * lp.sx * 0.94);
+    lm.scale.setScalar((s / 104) * lp.sx * 0.96);
     lm.scale.z *= sq;
+    lm.updateMatrixWorld(true);
 
-    _handTmpB.set(lp.x, 2.28, lp.z);
+    /* Hand grips the wooden citrus-press handle cleanly outside & above the pan rim! */
+    if (lm.userData.handleGrip) {
+      lm.userData.handleGrip.getWorldPosition(_handTmpB);
+    } else {
+      _handTmpB.set(lp.x - Math.cos(ang) * 0.85, lemY + 0.25, lp.z - Math.sin(ang) * 0.85);
+    }
+    ensureGripClearsVessel(v, _handTmpB, 0.62);
     placeHand(wx0, wy0, ang, s, {
-      pitch: -0.22,
-      squeeze,
-      pose: 'squeeze',
+      yaw: -ang - 0.56,
+      roll: 0.36,
+      pitch: -0.18,
+      pose: 'utensil',
       gripTarget: _handTmpB,
     });
   }
@@ -4740,21 +5729,25 @@
 
     const landingY = frame.activeVessel ? frame.activeVessel.floorY + 0.04 : 0.72;
 
-    /* 1. Resolve deferred 3D pour streams snapped to exact kettle spout or katori lip! */
+    /* 1. Resolve deferred 3D pour streams snapped to exact kettle spout or handled pan lip! */
+    let activePourEnd = null;
     for (let sIdx = 0; sIdx < frame.pendingStreams.length && frame.streamCount < streamPool.length; sIdx++) {
       const req = frame.pendingStreams[sIdx];
       const o = req.o;
       const idx = frame.streamCount++;
       const sm = streamPool[idx];
+      const smMat = sm.userData.mat;
       const col = o.col || '#E8B838';
       const wPx = (o.w || 14) * req.taper;
-      const r0 = clamp(wPx * S * 0.44, 0.024, 0.11);
-      const r1 = r0 * 0.72;
+      const r0 = clamp(wPx * S * 0.34, 0.018, 0.072);
+      const r1 = r0 * 0.28;
 
-      sm.material.color.set(col);
-      const isOpaque = col.toUpperCase().startsWith('#FA') || col.toUpperCase().startsWith('#F8') || col.toUpperCase().startsWith('#F7') || col.toUpperCase().startsWith('#F5');
-      sm.material.opacity = isOpaque ? 0.96 : 0.88;
-      sm.material.roughness = isOpaque ? 0.18 : 0.08;
+      smMat.color.set(col);
+      const upperCol = col.toUpperCase();
+      const isCreamy = upperCol.startsWith('#FF') || upperCol.startsWith('#FB') || upperCol.startsWith('#FA')
+        || upperCol.startsWith('#F8') || upperCol.startsWith('#F7') || upperCol.startsWith('#F5');
+      smMat.opacity = isCreamy ? 0.86 : 0.62;
+      smMat.roughness = isCreamy ? 0.16 : 0.05;
 
       const startPt = frame.activeSpoutPos
         ? frame.activeSpoutPos.clone()
@@ -4762,10 +5755,24 @@
           ? frame.activeBowlLip.clone()
           : new THREE.Vector3(req.p0.x, 2.28, req.p0.z);
 
+      /* Natural gravity pour throw: clamp horizontal throw so liquid falls in a steep
+         graceful waterfall arc off the lip rather than stretching like a sideways pipe! */
+      const rawDx = req.p1.x - startPt.x;
+      const rawDz = req.p1.z - startPt.z;
+      const rawDist = Math.hypot(rawDx, rawDz);
+      const maxThrow = 0.62;
+      const throwScale = rawDist > maxThrow ? maxThrow / rawDist : 1.0;
+      const endPt = new THREE.Vector3(
+        startPt.x + rawDx * throwScale,
+        landingY,
+        startPt.z + rawDz * throwScale
+      );
+      activePourEnd = endPt;
+
       updateStreamGeometry(
         sm,
         startPt,
-        new THREE.Vector3(req.p1.x, landingY, req.p1.z),
+        endPt,
         r0,
         r1,
         req.k,
@@ -4774,16 +5781,16 @@
       );
       sm.visible = true;
 
-      if (req.k > 0.78 && idx < ripplePool.length) {
+      if (req.k > 0.72 && idx < ripplePool.length) {
         const rp = ripplePool[idx];
         const tt = o.t != null ? o.t : frame.t;
-        const phase = (tt * 2.8) % 1;
+        const phase = (tt * 3.0) % 1;
         rp.visible = true;
-        rp.position.set(req.p1.x, landingY + 0.02, req.p1.z);
-        const rs = 0.65 + phase * 2.2;
+        rp.position.set(endPt.x, landingY + 0.02, endPt.z);
+        const rs = 0.45 + phase * 1.9;
         rp.scale.set(rs, 1, rs);
         rp.material.color.set(col);
-        rp.material.opacity = (1 - phase) * 0.50 * req.taper;
+        rp.material.opacity = (1 - phase) * 0.48 * req.taper;
       }
     }
 
@@ -4810,8 +5817,10 @@
         const u = ((req.t * speed + hash(seed + i * 3.7)) % 1);
         const sx = (hash(seed + i * 7.1) - 0.5) * spread * u;
         const sz = (hash(seed + i * 11.3) - 0.5) * spread * u;
-        const px = lerp(origin.x, req.p1.x, u) + sx;
-        const pz = lerp(origin.z, req.p1.z, u) + sz;
+        const targetX = activePourEnd ? activePourEnd.x : req.p1.x;
+        const targetZ = activePourEnd ? activePourEnd.z : req.p1.z;
+        const px = lerp(origin.x, targetX, Math.pow(u, 0.82)) + sx;
+        const pz = lerp(origin.z, targetZ, Math.pow(u, 0.82)) + sz;
         const py = lerp(origin.y, endY, u * u);
 
         const fade = Math.sin(u * Math.PI) * req.k;
@@ -4829,14 +5838,18 @@
       }
     }
 
-    /* 3. Populate real 3D heaped ingredients INSIDE the tilted steel katori! */
+    /* 3. Populate real 3D heaped ingredients INSIDE the tilted handled pouring pan! */
     if (frame.activeBowlObj && bowlSolidKind) {
       const { kat, seed } = frame.activeBowlObj;
-      kat.userData.fill.visible = false; // hide flat 2D disc; show real 3D heap instead!
+      const hasLiquidStream = frame.pendingStreams.length > 0;
+      /* Keep golden ghee/oil pool visible when pouring liquid tadka + spices together! */
+      if (!hasLiquidStream) kat.userData.fill.visible = false;
       for (let i = 0; i < 24; i++) {
         const a = hash(seed + 100 + i * 3.1) * TAU;
         const rad = Math.sqrt(hash(seed + 200 + i * 2.3)) * 0.34;
-        const ly = 0.16 + (1 - rad / 0.36) * 0.16 + hash(seed + 300 + i) * 0.05;
+        const ly = hasLiquidStream
+          ? 0.285 + hash(seed + 300 + i) * 0.02
+          : 0.16 + (1 - rad / 0.36) * 0.16 + hash(seed + 300 + i) * 0.05;
         tmpVec.set(Math.cos(a) * rad, ly, Math.sin(a) * rad).applyMatrix4(kat.matrixWorld);
         emitIngredientPiece(
           bowlSolidKind,

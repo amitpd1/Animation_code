@@ -161,7 +161,7 @@ function buildHtml() {
     if (!window.__FORCE_2D) {
       try {
         const THREE = await import('three');
-        const [{ EffectComposer }, { RenderPass }, { UnrealBloomPass }, { BokehPass }, { OutputPass }, { GTAOPass }, { ShaderPass }] = await Promise.all([
+        const [{ EffectComposer }, { RenderPass }, { UnrealBloomPass }, { BokehPass }, { OutputPass }, { GTAOPass }, { ShaderPass }, { GLTFLoader }, SkeletonUtils] = await Promise.all([
           import('three/addons/postprocessing/EffectComposer.js'),
           import('three/addons/postprocessing/RenderPass.js'),
           import('three/addons/postprocessing/UnrealBloomPass.js'),
@@ -169,9 +169,16 @@ function buildHtml() {
           import('three/addons/postprocessing/OutputPass.js'),
           import('three/addons/postprocessing/GTAOPass.js'),
           import('three/addons/postprocessing/ShaderPass.js'),
+          import('three/addons/loaders/GLTFLoader.js'),
+          import('three/addons/utils/SkeletonUtils.js'),
         ]);
         window.THREE = THREE;
-        window.THREE_ADDONS = { EffectComposer, RenderPass, UnrealBloomPass, BokehPass, OutputPass, GTAOPass, ShaderPass };
+        window.THREE_ADDONS = { EffectComposer, RenderPass, UnrealBloomPass, BokehPass, OutputPass, GTAOPass, ShaderPass, GLTFLoader, SkeletonUtils };
+        try {
+          window.__HAND_GLTF = await new GLTFLoader().loadAsync('/assets/hand_right.glb');
+        } catch (handErr) {
+          console.warn('[three] hand_right.glb load skipped:', handErr);
+        }
       } catch (err) {
         console.warn('[three] load failed, falling back to 2D:', err);
       }
@@ -214,6 +221,7 @@ function startLocalServer(html) {
         : ext === '.jpg' || ext === '.jpeg' ? 'image/jpeg'
         : ext === '.webp' ? 'image/webp'
         : ext === '.svg' ? 'image/svg+xml'
+        : ext === '.glb' ? 'model/gltf-binary'
         : 'application/octet-stream';
       res.writeHead(200, { 'content-type': mime, 'cache-control': 'public, max-age=3600' });
       fs.createReadStream(file).pipe(res);

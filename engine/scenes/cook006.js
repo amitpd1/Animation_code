@@ -36,7 +36,7 @@
     if (cur.k === 0) {
       if (tk < 1.45) return { label: 'SOFT RICE', amount: '1 cup Sona Masuri (mashed)' };
       if (tk < 2.85) return { label: 'ADD MILK', amount: '1/2 cup · prevents souring' };
-      return { label: 'MASH SMOOTH', amount: 'velvety creamy rice base' };
+      return { label: 'MASH SMOOTH', amount: 'creamy rice base' };
     }
     if (cur.k === 1) {
       if (tk < 1.60) return { label: 'FRESH CURD', amount: '1.5 cups thick & cool' };
@@ -46,7 +46,7 @@
     if (cur.k === 2) {
       if (tk < 1.35) return { label: 'HEAT GHEE', amount: '1.5 tbsp pure cow ghee' };
       if (tk < 2.85) return { label: 'TEMPER DAL', amount: 'mustard, urad, chana & cashews' };
-      return { label: 'CRISP HERBS', amount: 'curry leaves, red chilli & hing' };
+      return { label: 'CRISP HERBS', amount: 'curry leaf, chilli & hing' };
     }
     if (cur.k === 3) {
       return tk < 1.95
