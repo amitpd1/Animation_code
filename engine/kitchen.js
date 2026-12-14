@@ -155,8 +155,49 @@
     }
   };
 
-  /** Clip to a pan's inner circle for the duration of fn(). */
-  E.panClip = function (x, y, r, fn) {
+  /**
+   * recipeTimeline — shared step timeline controller for cooking episodes.
+   * Accepts an array of step durations `[d0, d1, ...]` and returns:
+   *   { durs, starts, total, stepAt(tt), built(j, cur, t0, t1) }
+   */
+  E.recipeTimeline = function (stepDurs) {
+    const durs = stepDurs.slice();
+    const starts = [];
+    let acc = 0;
+    for (let i = 0; i < durs.length; i++) {
+      starts.push(acc);
+      acc += durs[i];
+    }
+    return {
+      durs,
+      starts,
+      total: acc,
+      stepAt(tt) {
+        for (let k = starts.length - 1; k >= 0; k--) {
+          if (tt >= starts[k]) return { k, tk: tt - starts[k], dur: durs[k] };
+        }
+        return { k: 0, tk: 0, dur: durs[0] };
+      },
+      built(j, cur, t0, t1) {
+        if (j < cur.k) return 1;
+        if (j > cur.k) return 0;
+        return E.easeOut(E.seg(cur.tk, t0, t1));
+      },
+    };
+  };
+
+  /** Smooth enter/exit envelope for an animated cooking hand during [a, b]. */
+  E.handEnv = function (tk, a, b, ramp) {
+    const r = ramp || 0.28;
+    const enter = E.easeOut(E.seg(tk, a, a + r));
+    const exit = 1 - E.easeIn(E.seg(tk, b - r, b));
+    return E.clamp(enter * exit, 0, 1);
+  };
+
+  /** Clip to a pan's inner circle for the duration of fn(). Optional `o`: { cacheKey, covered }. */
+  E.panClip = function (x, y, r, fn, o) {
+    if (E.K3D && E.K3D.active && E.K3D.capturePanClip(x, y, r, fn, o)) return;
+    if (o && o.covered) return;
     const c = E.ctx;
     c.save();
     c.beginPath();
@@ -173,6 +214,7 @@
    * seams, fine wood grain fibers, subtle knots, and overhead warm key lighting.
    */
   E.woodTop = function (o) {
+    if (E.K3D) { E.K3D.onWoodTop(o); return; }
     o = o || {};
     const c = E.ctx;
     const W = E.W, H = E.H;
@@ -303,6 +345,7 @@
    * coaster) so the cooking frame feels like a real overhead culinary studio.
    */
   E.tableAccents = function (o) {
+    if (E.K3D && E.K3D.active) { E.K3D.onTableAccents(o); return; }
     o = o || {};
     const c = E.ctx;
     const slide = o.slide || 0; // 0 = present, 1 = slid away
@@ -483,6 +526,7 @@
    * around the pan base so the viewer feels live cooking heat.
    */
   E.burnerTop = function (x, y, r, o) {
+    if (E.K3D && E.K3D.active) { E.K3D.onBurnerTop(x, y, r, o); return; }
     o = o || {};
     const c = E.ctx;
     const t = o.t == null ? E.T : o.t;
@@ -532,6 +576,7 @@
    * granite non-stick surface texture.
    */
   E.kadhai = function (x, y, r, o) {
+    if (E.K3D && E.K3D.active) { E.K3D.onKadhai(x, y, r, o); return; }
     o = o || {};
     const seed = o.seed == null ? 400 : o.seed;
     const c = E.ctx;
@@ -775,6 +820,7 @@
    * and a subtle hand-woven coaster ring underneath.
    */
   E.brassBowl = function (x, y, r, o) {
+    if (E.K3D && E.K3D.active) { E.K3D.onBrassBowl(x, y, r, o); return; }
     o = o || {};
     const seed = o.seed == null ? 420 : o.seed;
     const c = E.ctx;
@@ -929,6 +975,112 @@
   };
 
   /**
+   * clayBowl — rustic handmade Indian terracotta earthenware mixing pot
+   * (madike) with warm baked-clay rim, potter's-wheel rings, and natural
+   * matte clay interior for traditional fermentation.
+   */
+  E.clayBowl = function (x, y, r, o) {
+    if (E.K3D && E.K3D.active) { E.K3D.onClayBowl(x, y, r, o); return; }
+    o = o || {};
+    const seed = o.seed == null ? 440 : o.seed;
+    const c = E.ctx;
+
+    E.softShadow(x + r * 0.08, y + r * 0.15, r * 1.20, r * 1.14, 0.50);
+    E.softShadow(x + r * 0.02, y + r * 0.05, r * 1.03, r * 1.01, 0.36);
+
+    /* Outer terracotta clay lip */
+    c.save();
+    const rimG = c.createLinearGradient(x + LX * r, y + LY * r, x - LX * r, y - LY * r);
+    rimG.addColorStop(0, '#D48C64');
+    rimG.addColorStop(0.38, '#AF643E');
+    rimG.addColorStop(0.76, '#844527');
+    rimG.addColorStop(1, '#542A15');
+    c.beginPath();
+    c.arc(x, y, r, 0, TAU);
+    c.fillStyle = rimG;
+    c.fill();
+    c.lineWidth = 3.2;
+    c.strokeStyle = 'rgba(48,22,10,0.68)';
+    c.stroke();
+
+    /* Subtle rolled clay rim groove */
+    c.beginPath();
+    c.arc(x, y, r * 0.962, 0, TAU);
+    c.lineWidth = r * 0.012;
+    c.strokeStyle = 'rgba(62,28,12,0.34)';
+    c.stroke();
+    c.restore();
+
+    /* Sloped inner terracotta wall & recessed matte clay floor */
+    c.save();
+    c.beginPath();
+    c.arc(x, y, r * 0.938, 0, TAU);
+    c.clip();
+
+    const wallG = c.createLinearGradient(x + LX * r, y + LY * r, x - LX * r, y - LY * r);
+    wallG.addColorStop(0, '#6B361D');
+    wallG.addColorStop(0.45, '#9A5432');
+    wallG.addColorStop(1, '#CE825A');
+    c.fillStyle = wallG;
+    c.fillRect(x - r, y - r, r * 2, r * 2);
+
+    const floorR = r * 0.868;
+    const surf = c.createRadialGradient(
+      x + LX * r * 0.30, y + LY * r * 0.30, r * 0.08,
+      x, y, floorR * 1.05
+    );
+    surf.addColorStop(0, '#8E5338');
+    surf.addColorStop(0.58, o.surface || '#744028');
+    surf.addColorStop(1, '#4E2918');
+    c.fillStyle = surf;
+    c.beginPath();
+    c.arc(x, y, floorR, 0, TAU);
+    c.fill();
+
+    /* Ambient occlusion ring at base of wall */
+    const ao = c.createRadialGradient(x, y, floorR * 0.76, x, y, floorR * 1.02);
+    ao.addColorStop(0, 'rgba(0,0,0,0)');
+    ao.addColorStop(1, 'rgba(26,10,4,0.48)');
+    c.fillStyle = ao;
+    c.beginPath();
+    c.arc(x, y, floorR, 0, TAU);
+    c.fill();
+
+    /* Concentric hand-thrown clay ribbing */
+    c.strokeStyle = 'rgba(255,222,196,0.06)';
+    c.lineWidth = 1.2;
+    for (let k = 1; k <= 9; k++) {
+      c.beginPath();
+      c.arc(x, y, floorR * (k / 9.5), 0, TAU);
+      c.stroke();
+    }
+
+    /* Fine earthy clay grog texture specks */
+    for (let i = 0; i < 110; i++) {
+      const a = E.hash(seed + i * 1.43) * TAU;
+      const d = Math.sqrt(E.hash(seed + 70 + i * 2.13)) * floorR * 0.94;
+      const sz = 0.9 + E.hash(seed + 100 + i) * 1.5;
+      c.fillStyle = E.hash(seed + 140 + i) < 0.5
+        ? 'rgba(232,174,138,0.16)'
+        : 'rgba(42,18,8,0.24)';
+      c.beginPath();
+      c.arc(x + Math.cos(a) * d, y + Math.sin(a) * d, sz, 0, TAU);
+      c.fill();
+    }
+    c.restore();
+
+    /* Warm sunlit rim highlight on terracotta edge */
+    c.save();
+    c.lineCap = 'round';
+    c.beginPath();
+    c.arc(x, y, r * 0.970, -2.58, -1.18);
+    c.lineWidth = r * 0.020;
+    c.strokeStyle = 'rgba(255,228,204,0.34)';
+    c.stroke();
+    c.restore();
+  };
+
+  /**
    * bowlTop — brushed stainless steel Indian katori with metallic lip sheen,
    * deep inner shading, and textured contents.
    */
@@ -1030,6 +1182,7 @@
    * natural iron-oxide mineral flecks, and true directional 3D rim/well lighting.
    */
   E.plateTop = function (x, y, r, o) {
+    if (E.K3D && E.K3D.active) { E.K3D.onPlateTop(x, y, r, o); return; }
     o = o || {};
     const seed = o.seed == null ? 460 : o.seed;
     const c = E.ctx;
@@ -1172,6 +1325,7 @@
    * coconut chutney topped with red chilli, mustard seeds and a curry leaf.
    */
   E.chutneyBowl = function (x, y, r, o) {
+    if (E.K3D && E.K3D.active) { E.K3D.onChutneyBowl(x, y, r, o); return; }
     o = o || {};
     const c = E.ctx;
     E.bowlTop(x, y, r, { contents: '#F4F0E2', texture: 'grains', seed: 1850 });
@@ -1206,19 +1360,28 @@
     c.restore();
   };
 
-  /** lidTop — tempered glass lid with steel rim, arched reflection, and dark knob. */
+  /**
+   * lidTop — domed cooking/fermentation lid.
+   * Supports `{ lift, alpha, fill }` so 3D lifts vertically along +Y while 2D
+   * slides/fades cleanly from above.
+   */
   E.lidTop = function (x, y, r, o) {
     o = o || {};
+    const alpha = o.alpha == null ? 1 : E.clamp(o.alpha, 0, 1);
+    if (alpha <= 0.01) return;
+    if (E.K3D && E.K3D.active) { E.K3D.onLidTop(x, y, r, o); return; }
     const c = E.ctx;
-    E.softShadow(x + 6, y + 12, r * 1.06, r * 1.04, 0.28);
+    const yy = y - (o.lift || 0) * 620;
     c.save();
-    const gg = c.createRadialGradient(x - r * 0.25, y - r * 0.25, r * 0.05, x, y, r);
+    c.globalAlpha *= alpha;
+    E.softShadow(x + 6, yy + 12, r * 1.06, r * 1.04, 0.28);
+    const gg = c.createRadialGradient(x - r * 0.25, yy - r * 0.25, r * 0.05, x, yy, r);
     gg.addColorStop(0, 'rgba(240,248,250,0.82)');
     gg.addColorStop(0.7, 'rgba(198,214,220,0.72)');
     gg.addColorStop(1, 'rgba(145,165,174,0.85)');
     c.fillStyle = gg;
     c.beginPath();
-    c.arc(x, y, r, 0, TAU);
+    c.arc(x, yy, r, 0, TAU);
     c.fill();
 
     /* Steel rim */
@@ -1232,12 +1395,137 @@
     /* Curved glass reflection */
     c.fillStyle = 'rgba(255,255,255,0.36)';
     c.beginPath();
-    c.ellipse(x - r * 0.26, y - r * 0.28, r * 0.34, r * 0.16, -0.65, 0, TAU);
+    c.ellipse(x - r * 0.26, yy - r * 0.28, r * 0.34, r * 0.16, -0.65, 0, TAU);
     c.fill();
 
     /* Center handle knob */
-    E.softShadow(x + 4, y + 7, r * 0.20, r * 0.18, 0.35);
-    E.sphere3d(x, y, r * 0.16, { fill: '#2B2B30', gloss: true });
+    E.softShadow(x + 4, yy + 7, r * 0.20, r * 0.18, 0.35);
+    E.sphere3d(x, yy, r * 0.16, { fill: '#2B2B30', gloss: true });
+    c.restore();
+  };
+
+  /**
+   * tableSpoon — ceremonial brushed-brass or handcrafted teak wood serving spoon
+   * resting beside a plated dish (3D-aware via E.K3D.onTableSpoon).
+   */
+  E.tableSpoon = function (x, y, ang, s, o) {
+    o = o || {};
+    if ((s || 0) <= 0.5) return;
+    if (E.K3D && E.K3D.active) { E.K3D.onTableSpoon(x, y, ang, s, o); return; }
+    const isBrass = o.metal === 'brass';
+    const c = E.ctx;
+    c.save();
+    c.translate(x, y);
+    c.rotate(ang || 0);
+    E.softShadow(4, 9, 0.95 * s, 0.28 * s, 0.28);
+
+    const hg = c.createLinearGradient(0, -0.08 * s, 0, 0.08 * s);
+    hg.addColorStop(0, isBrass ? '#FAEAAB' : '#DFB47E');
+    hg.addColorStop(0.5, isBrass ? '#D4A848' : '#B58046');
+    hg.addColorStop(1, isBrass ? '#8D6316' : '#7D5024');
+    c.beginPath();
+    c.moveTo(0.26 * s, -0.045 * s);
+    c.lineTo(1.58 * s, -0.085 * s);
+    c.arc(1.58 * s, 0, 0.085 * s, -Math.PI / 2, Math.PI / 2);
+    c.lineTo(0.26 * s, 0.045 * s);
+    c.closePath();
+    c.fillStyle = hg;
+    c.fill();
+    c.lineWidth = 1.6;
+    c.strokeStyle = isBrass ? 'rgba(66,42,8,0.60)' : 'rgba(62,36,14,0.62)';
+    c.stroke();
+
+    const bg = c.createLinearGradient(-0.36 * s, -0.26 * s, 0.32 * s, 0.26 * s);
+    bg.addColorStop(0, isBrass ? '#FDF0BA' : '#E3BA86');
+    bg.addColorStop(0.5, isBrass ? '#D4A542' : '#BA864C');
+    bg.addColorStop(1, isBrass ? '#7D5612' : '#75491E');
+    c.beginPath();
+    c.ellipse(0, 0, 0.36 * s, 0.24 * s, 0, 0, TAU);
+    c.fillStyle = bg;
+    c.fill();
+    c.strokeStyle = isBrass ? 'rgba(66,42,8,0.64)' : 'rgba(62,36,14,0.66)';
+    c.stroke();
+
+    c.fillStyle = isBrass ? 'rgba(255,250,224,0.45)' : 'rgba(255,240,210,0.28)';
+    c.beginPath();
+    c.ellipse(-0.08 * s, -0.06 * s, 0.16 * s, 0.08 * s, -0.3, 0, TAU);
+    c.fill();
+    c.restore();
+  };
+
+  /**
+   * platedPhoto — unified 3D/2D plated hero dish renderer!
+   * In 3D mode, maps `img` onto the sculpted 3D domed food mesh inside `plateTop`.
+   * In 2D mode, renders grounded contact shadows, circular well clip, rim seating
+   * vignette, animated specular light sweep (`o.sweep` in 0..1), and catchlight arc.
+   */
+  E.platedPhoto = function (px, py, rad, img, o) {
+    o = o || {};
+    const imgScale = o.imgScale || 1.0;
+    const dome = o.dome || 1.18;
+
+    if (img && E.K3D && E.K3D.active) {
+      E.K3D.onPlatedDish(px, py, rad, img, { imgScale, dome });
+      return;
+    }
+    if (!img) {
+      if (typeof o.fallback === 'function') o.fallback();
+      return;
+    }
+
+    const c = E.ctx;
+    if (o.doubleShadow) {
+      E.softShadow(px + 8, py + 15, rad * 1.10, rad * 1.05, 0.44);
+      E.softShadow(px + 2, py + 5, rad * 1.02, rad * 1.00, 0.34);
+    } else {
+      E.softShadow(px + 6, py + 13, rad * 1.07, rad * 1.02, o.shadowAlpha || 0.40);
+    }
+
+    c.save();
+    c.beginPath();
+    c.arc(px, py, rad, 0, TAU);
+    c.clip();
+
+    const imgRad = rad * imgScale;
+    const dy = (o.yOffset || 0) * rad;
+    c.drawImage(img, px - imgRad, py - imgRad + dy, imgRad * 2, imgRad * 2);
+
+    /* Seamless rim seating into ceramic well */
+    const tightRim = o.tightVignette;
+    const vg = tightRim
+      ? c.createRadialGradient(px, py, rad * 0.92, px, py, rad)
+      : c.createRadialGradient(px - rad * 0.21, py - rad * 0.25, rad * 0.38, px, py, rad);
+    vg.addColorStop(0, 'rgba(0,0,0,0)');
+    if (!tightRim) vg.addColorStop(0.76, 'rgba(52,28,9,0.10)');
+    vg.addColorStop(1, tightRim ? 'rgba(32,18,7,0.18)' : 'rgba(28,15,4,0.48)');
+    c.fillStyle = vg;
+    c.fillRect(px - rad, py - rad, rad * 2, rad * 2);
+
+    /* Warm specular studio light sweep across plated dish */
+    const k = o.sweep || 0;
+    if (k > 0 && k < 1) {
+      const sx = px - rad * 1.6 + k * rad * 3.2;
+      const sg = c.createLinearGradient(sx - rad * 0.5, py - rad, sx + rad * 0.5, py + rad);
+      sg.addColorStop(0, 'rgba(255,250,235,0)');
+      sg.addColorStop(0.5, 'rgba(255,250,235,0.21)');
+      sg.addColorStop(1, 'rgba(255,250,235,0)');
+      c.globalCompositeOperation = 'lighter';
+      c.fillStyle = sg;
+      c.fillRect(px - rad, py - rad, rad * 2, rad * 2);
+      c.globalCompositeOperation = 'source-over';
+    }
+    c.restore();
+
+    /* Soft porcelain / dome catchlight arc */
+    c.save();
+    c.beginPath();
+    const arc0 = o.arcStart != null ? o.arcStart : 0;
+    const arc1 = o.arcEnd != null ? o.arcEnd : TAU;
+    c.arc(px, py, rad * 0.993, arc0, arc1);
+    c.lineWidth = 2.5;
+    c.lineCap = 'round';
+    c.strokeStyle = o.catchlight || 'rgba(255,248,228,0.34)';
+    c.stroke();
     c.restore();
   };
 
@@ -1516,8 +1804,8 @@
       c.fillStyle = gl;
       c.fillRect(x - rr * 1.2, y - rr * 1.2, rr * 2.4, rr * 2.4);
 
-      /* Animated heat-shimmer crescent */
-      if (o.shimmer !== false) {
+      /* Animated heat-shimmer crescent (2D mode only; 3D foodMesh has real lighting) */
+      if (o.shimmer !== false && !(E.K3D && E.K3D.active)) {
         c.strokeStyle = 'rgba(255,255,242,0.24)';
         c.lineWidth = Math.max(2, rr * 0.028);
         c.lineCap = 'round';
@@ -1734,6 +2022,7 @@
    * Supports smooth pop-in scaling (`appear`) and swirl motion (`swirl`).
    */
   E.grains = function (x, y, r, o) {
+    if (E.K3D && E.K3D.active) { E.K3D.emitGrains(x, y, r, o); return; }
     o = o || {};
     const n = o.n || 60;
     const size = o.size == null ? 7 : o.size;
@@ -1761,6 +2050,7 @@
 
   /** chunks — chopped onion crescents with cooking/browning & swirl support. */
   E.chunks = function (x, y, r, o) {
+    if (E.K3D && E.K3D.active) { E.K3D.emitChunks(x, y, r, o); return; }
     o = o || {};
     const n = o.n || 26;
     const size = o.size == null ? 26 : o.size;
@@ -1787,7 +2077,41 @@
     }
   };
 
-  /** flakes — poha flakes with turmeric color transformation & swirl motion. */
+  /* Offscreen bitmap cache for dense particle beds (360 poha flakes, 460 rava granules)
+     so static/non-stirring beats do 1 drawImage() instead of ~1,400 path/gradient draws. */
+  const _scatterCache = new Map();
+  function drawCachedScatter(slotId, x, y, span, stateKey, drawLocal) {
+    let entry = _scatterCache.get(slotId);
+    const res = 768;
+    if (!entry) {
+      if (_scatterCache.size >= 6) _scatterCache.delete(_scatterCache.keys().next().value);
+      const canvas = document.createElement('canvas');
+      canvas.width = canvas.height = res;
+      entry = { canvas, ctx: canvas.getContext('2d'), key: '' };
+      _scatterCache.set(slotId, entry);
+    }
+    if (entry.key !== stateKey) {
+      const oc = entry.ctx;
+      oc.setTransform(1, 0, 0, 1, 0, 0);
+      oc.clearRect(0, 0, res, res);
+      const sc = (res * 0.5) / span;
+      oc.save();
+      oc.translate(res * 0.5, res * 0.5);
+      oc.scale(sc, sc);
+      const prev = E.ctx;
+      E.ctx = oc;
+      try {
+        drawLocal();
+      } finally {
+        E.ctx = prev;
+        oc.restore();
+      }
+      entry.key = stateKey;
+    }
+    E.ctx.drawImage(entry.canvas, x - span, y - span, span * 2, span * 2);
+  }
+
+  /** flakes — poha flakes with turmeric color transformation & swirl motion (cached on static beats). */
   E.flakes = function (x, y, r, o) {
     o = o || {};
     const n = o.n || 80;
@@ -1795,20 +2119,31 @@
     const seed = o.seed == null ? 800 : o.seed;
     const appear = o.appear == null ? 1 : o.appear;
     if (appear <= 0.005) return;
-    const pts = scatter(x, y, r * (o.spread == null ? 0.82 : o.spread), n, seed, {
-      from: o.from, swirl: o.swirl, drift: o.drift, radial: o.radial,
-    });
+    const spread = o.spread == null ? 0.82 : o.spread;
+    const span = r * spread + size;
 
-    for (const [gx, gy, a, order, i] of pts) {
-      const sc = pieceScale(appear, order, 0.16);
-      if (sc <= 0.04) continue;
-      const rot = E.hash(seed + 13 + i) * TAU + (o.spin || 0) + (o.swirl || 0) * 1.2;
-      const s = size * (0.74 + E.hash(seed + 27 + i) * 0.52) * sc;
-      flake(gx, gy, s, rot, seed + i * 37, o);
+    const renderFlakes = (cx, cy) => {
+      const pts = scatter(cx, cy, r * spread, n, seed, {
+        from: o.from, swirl: o.swirl, drift: o.drift, radial: o.radial,
+      });
+      for (const [gx, gy, a, order, i] of pts) {
+        const sc = pieceScale(appear, order, 0.16);
+        if (sc <= 0.04) continue;
+        const rot = E.hash(seed + 13 + i) * TAU + (o.spin || 0) + (o.swirl || 0) * 1.2;
+        const s = size * (0.74 + E.hash(seed + 27 + i) * 0.52) * sc;
+        flake(gx, gy, s, rot, seed + i * 37, o);
+      }
+    };
+
+    if (n >= 120) {
+      const key = `${r.toFixed(1)}|${n}|${size}|${spread}|${appear.toFixed(3)}|${(o.turmeric || 0).toFixed(3)}|${(o.swirl || 0).toFixed(3)}|${o.fill || ''}`;
+      drawCachedScatter(`flakes:${seed}`, x, y, span, key, () => renderFlakes(0, 0));
+    } else {
+      renderFlakes(x, y);
     }
   };
 
-  /** rava — delicate coarse semolina granules (soft painterly dots, not harsh confetti). */
+  /** rava — delicate coarse semolina granules (batched into 3 tone paths + cached on static beats). */
   E.rava = function (x, y, r, o) {
     o = o || {};
     const n = o.n || 380;
@@ -1816,27 +2151,45 @@
     const seed = o.seed == null ? 1200 : o.seed;
     const appear = o.appear == null ? 1 : o.appear;
     if (appear <= 0.005) return;
-    const pts = scatter(x, y, r * (o.spread == null ? 0.84 : o.spread), n, seed, {
-      from: o.from, swirl: o.swirl, drift: o.drift, radial: o.radial,
-    });
-    const c = E.ctx;
+    const spread = o.spread == null ? 0.84 : o.spread;
+    const span = r * spread + size * 2;
 
-    c.save();
-    for (const [gx, gy, a, order, i] of pts) {
-      const sc = pieceScale(appear, order, 0.16);
-      if (sc <= 0.05) continue;
-      const s = size * (0.65 + E.hash(seed + 23 + i) * 0.65) * sc;
-      const tone = E.hash(seed + 37 + i);
-      c.fillStyle = tone < 0.22
-        ? 'rgba(206,174,116,0.72)'
-        : tone < 0.58
-          ? 'rgba(238,220,184,0.82)'
-          : 'rgba(255,248,232,0.88)';
-      c.beginPath();
-      c.ellipse(gx, gy, s, s * 0.72, E.hash(seed + 11 + i) * Math.PI, 0, TAU);
-      c.fill();
+    const renderRava = (cx, cy) => {
+      const pts = scatter(cx, cy, r * spread, n, seed, {
+        from: o.from, swirl: o.swirl, drift: o.drift, radial: o.radial,
+      });
+      const c = E.ctx;
+      const tones = [
+        'rgba(206,174,116,0.72)',
+        'rgba(238,220,184,0.82)',
+        'rgba(255,248,232,0.88)',
+      ];
+      c.save();
+      for (let tIdx = 0; tIdx < 3; tIdx++) {
+        c.fillStyle = tones[tIdx];
+        c.beginPath();
+        for (const [gx, gy, a, order, i] of pts) {
+          const tone = E.hash(seed + 37 + i);
+          const bucket = tone < 0.22 ? 0 : tone < 0.58 ? 1 : 2;
+          if (bucket !== tIdx) continue;
+          const sc = pieceScale(appear, order, 0.16);
+          if (sc <= 0.05) continue;
+          const s = size * (0.65 + E.hash(seed + 23 + i) * 0.65) * sc;
+          const rot = E.hash(seed + 11 + i) * Math.PI;
+          c.moveTo(gx + Math.cos(rot) * s, gy + Math.sin(rot) * s);
+          c.ellipse(gx, gy, s, s * 0.72, rot, 0, TAU);
+        }
+        c.fill();
+      }
+      c.restore();
+    };
+
+    if (n >= 120) {
+      const key = `${r.toFixed(1)}|${n}|${size}|${spread}|${appear.toFixed(3)}|${(o.swirl || 0).toFixed(3)}`;
+      drawCachedScatter(`rava:${seed}`, x, y, span, key, () => renderRava(0, 0));
+    } else {
+      renderRava(x, y);
     }
-    c.restore();
   };
 
   /**
@@ -1911,6 +2264,7 @@
 
   /** cashews — halved cashews in the pan with live ghee-toasting (`toast: 0..1`). */
   E.cashews = function (x, y, r, o) {
+    if (E.K3D && E.K3D.active) { E.K3D.emitCashews(x, y, r, o); return; }
     o = o || {};
     const n = o.n || 10;
     const size = o.size == null ? 32 : o.size;
@@ -1934,6 +2288,7 @@
 
   /** peanuts — roasted Indian peanuts for poha! Warm golden-russet split lobes. */
   E.peanuts = function (x, y, r, o) {
+    if (E.K3D && E.K3D.active) { E.K3D.emitPeanuts(x, y, r, o); return; }
     o = o || {};
     const n = o.n || 18;
     const size = o.size == null ? 24 : o.size;
@@ -1960,6 +2315,7 @@
 
   /** flecks — fresh chopped coriander leaves with swirl & crisp leaf venation. */
   E.flecks = function (x, y, r, o) {
+    if (E.K3D && E.K3D.active) { E.K3D.emitFlecks(x, y, r, o); return; }
     o = o || {};
     const n = o.n || 16;
     const size = o.size == null ? 14 : o.size;
@@ -2024,6 +2380,7 @@
 
   /** curryLeaves — glossy curved curry leaflets with optional sizzling oil sheen. */
   E.curryLeaves = function (x, y, r, o) {
+    if (E.K3D && E.K3D.active) { E.K3D.emitCurryLeaves(x, y, r, o); return; }
     o = o || {};
     const n = o.n || 14;
     const size = o.size == null ? 30 : o.size;
@@ -2130,6 +2487,7 @@
 
   /** lemonWedge — juicy segmented citrus wedge with waxed rind & glistened pulp. */
   E.lemonWedge = function (x, y, s, rot) {
+    if (E.K3D && E.K3D.active) { E.K3D.onLemonWedge(x, y, s, rot); return; }
     const c = E.ctx;
     const half = (r) => {
       const p = [];
@@ -2203,6 +2561,7 @@
    * rings, and delicate perimeter foam pearls.
    */
   E.bubbles = function (x, y, r, t, o) {
+    if (E.K3D && E.K3D.active) E.K3D.onBubbles(x, y, r, t, o);
     o = o || {};
     const c = E.ctx;
     const n = o.n || 18;
@@ -2271,8 +2630,9 @@
     c.restore();
   };
 
-  /** sheen — warm wet highlight arc across a finished dish or liquid. */
+  /** sheen — warm wet highlight arc across a finished dish or liquid (2D mode only). */
   E.sheen = function (x, y, r, o) {
+    if (E.K3D && E.K3D.active) return;
     o = o || {};
     const c = E.ctx;
     const a = o.alpha == null ? 0.28 : o.alpha;
@@ -3200,6 +3560,53 @@
         c.restore();
         break;
       }
+      case 'ragi': {
+        /* Earthy cocoa-plum finger millet (ragi) flour mound */
+        E.softShadow(x + 2 * u, y + 11 * u, 30 * u, 15 * u, 0.22);
+        c.save();
+        const mpts = [
+          [x - 28 * u, y + 10 * u], [x - 16 * u, y - 6 * u], [x - 2 * u, y - 18 * u],
+          [x + 14 * u, y - 9 * u], [x + 28 * u, y + 8 * u], [x + 14 * u, y + 19 * u],
+          [x - 15 * u, y + 19 * u],
+        ];
+        const rg = c.createRadialGradient(x - 6 * u, y - 10 * u, 3 * u, x, y + 4 * u, 30 * u);
+        rg.addColorStop(0, '#AF887A');
+        rg.addColorStop(0.55, '#865F54');
+        rg.addColorStop(1, '#583A31');
+        E._trace(c, mpts, true, true);
+        c.fillStyle = rg;
+        c.fill();
+        for (let i = 0; i < 46; i++) {
+          const a = E.hash(210 + i * 2.1) * TAU;
+          const d = Math.sqrt(E.hash(260 + i)) * 28 * u;
+          c.fillStyle = i % 2 ? 'rgba(218,190,178,0.45)' : 'rgba(62,36,28,0.45)';
+          c.beginPath();
+          c.arc(x + Math.cos(a) * d, y + 4 * u + Math.sin(a) * d * 0.62, (1.1 + E.hash(310 + i) * 1.4) * u, 0, TAU);
+          c.fill();
+        }
+        c.restore();
+        break;
+      }
+      case 'cumin': {
+        /* Aromatic roasted cumin (jeera) seeds */
+        E.softShadow(x + 2 * u, y + 10 * u, 28 * u, 14 * u, 0.20);
+        c.save();
+        for (let i = 0; i < 14; i++) {
+          const a = E.hash(710 + i * 2.3) * TAU;
+          const d = Math.sqrt(E.hash(740 + i)) * 24 * u;
+          const rot = E.hash(770 + i) * Math.PI;
+          c.save();
+          c.translate(x + Math.cos(a) * d, y + Math.sin(a) * d * 0.72);
+          c.rotate(rot);
+          c.fillStyle = i % 2 ? '#8F6232' : '#6B441E';
+          c.beginPath();
+          c.ellipse(0, 0, 6.2 * u, 2.3 * u, 0, 0, TAU);
+          c.fill();
+          c.restore();
+        }
+        c.restore();
+        break;
+      }
       case 'water': {
         E.softShadow(x + 2 * u, y + 16 * u, 20 * u, 8 * u, 0.22);
         c.save();
@@ -3854,6 +4261,7 @@
 
   /** handSpoon — hand gripping a brushed-steel spoon, blade stirring inside the pan. */
   E.handSpoon = function (x, y, ang, s, o) {
+    if (E.K3D && E.K3D.active) { E.K3D.onHandSpoon(x, y, ang, s, o); return; }
     o = o || {};
     const reach = o.reach == null ? 2.15 : o.reach;
     const bx = x + Math.cos(ang) * reach * s;
@@ -3864,6 +4272,7 @@
 
   /** handSpatula — hand gripping a warm wooden cooking spatula deep in the pan. */
   E.handSpatula = function (x, y, ang, s, o) {
+    if (E.K3D && E.K3D.active) { E.K3D.onHandSpatula(x, y, ang, s, o); return; }
     o = o || {};
     const reach = o.reach == null ? 2.25 : o.reach;
     const bx = x + Math.cos(ang) * reach * s;
@@ -3872,8 +4281,56 @@
     E.handTop(x, y, s, { rot: ang + Math.PI / 2, skin: o.skin, pose: 'grip', sleeve: o.sleeve, sleeveLen: o.sleeveLen });
   };
 
+  /** handWhisk — hand gripping a steel wire balloon whisk (3D-aware via E.K3D.onHandWhisk). */
+  E.handWhisk = function (wx, wy, ang, s, o) {
+    o = o || {};
+    const reach = o.reach == null ? 2.6 : o.reach;
+    const spin = o.spin || 0;
+    if (E.K3D && E.K3D.active) {
+      E.K3D.onHandWhisk(wx, wy, ang, s, { reach, spin });
+      return;
+    }
+    const c = E.ctx;
+    const len = reach * s;
+    const tipX = wx + Math.cos(ang) * len;
+    const tipY = wy + Math.sin(ang) * len;
+
+    c.save();
+    c.translate(tipX, tipY);
+    c.rotate(ang + Math.PI);
+    E.softShadow(0.08 * s, 0.14 * s, 0.55 * s, 0.38 * s, 0.22);
+
+    for (let i = 0; i < 4; i++) {
+      const spread = (i - 1.5) * 0.14 + Math.sin(spin * 2 + i) * 0.03;
+      c.save();
+      c.scale(1, 0.65 + Math.abs(spread));
+      c.strokeStyle = i % 2 === 0 ? '#D4DCE0' : '#9AA4AA';
+      c.lineWidth = 2.4;
+      c.beginPath();
+      c.ellipse(0.08 * s, spread * 0.22 * s, 0.42 * s, 0.20 * s, spread * 0.4, 0, TAU);
+      c.stroke();
+      c.restore();
+    }
+
+    const hg = c.createLinearGradient(0, -0.09 * s, 0, 0.09 * s);
+    hg.addColorStop(0, '#F0F4F6');
+    hg.addColorStop(0.5, '#BDC7CB');
+    hg.addColorStop(1, '#757E84');
+    c.fillStyle = hg;
+    c.beginPath();
+    c.roundRect(0.42 * s, -0.085 * s, Math.max(0.4 * s, len - 0.68 * s), 0.17 * s, 0.08 * s);
+    c.fill();
+    c.strokeStyle = 'rgba(34,38,42,0.72)';
+    c.lineWidth = 2;
+    c.stroke();
+    c.restore();
+
+    E.handTop(wx, wy, s, { rot: ang + Math.PI / 2, skin: o.skin, pose: 'grip', sleeve: o.sleeve });
+  };
+
   /** handBowl — hand cupping a stainless steel katori tipped toward the pan. */
   E.handBowl = function (x, y, ang, s, o) {
+    if (E.K3D && E.K3D.active) { E.K3D.onHandBowl(x, y, ang, s, o); return; }
     o = o || {};
     const reach = o.reach == null ? 1.05 : o.reach;
     const tip = o.tip || 0; // 0..1 forward tilt compression
@@ -3898,6 +4355,7 @@
 
   /** handKettle — hand gripping the rear handle of a steel pouring kettle. */
   E.handKettle = function (x, y, ang, s, o) {
+    if (E.K3D && E.K3D.active) { E.K3D.onHandKettle(x, y, ang, s, o); return; }
     o = o || {};
     const reach = o.reach == null ? 1.18 : o.reach;
     const kx = x + Math.cos(ang) * reach * s;
@@ -3908,6 +4366,7 @@
 
   /** handPinch — thumb and fingers pinching & sprinkling herbs/spices/seeds. */
   E.handPinch = function (x, y, ang, s, o) {
+    if (E.K3D && E.K3D.active) { E.K3D.onHandPinch(x, y, ang, s, o); return; }
     o = o || {};
     const px = x + Math.cos(ang) * 0.92 * s;
     const py = y + Math.sin(ang) * 0.92 * s;
@@ -3926,6 +4385,7 @@
    * `o.squeeze` (0..1) physically compresses the lemon & curls the fingers.
    */
   E.handLemon = function (x, y, ang, s, o) {
+    if (E.K3D && E.K3D.active) { E.K3D.onHandLemon(x, y, ang, s, o); return; }
     o = o || {};
     const sq = E.clamp(o.squeeze || 0, 0, 1);
     const lx = x + Math.cos(ang) * (1.06 - sq * 0.08) * s;
@@ -3988,6 +4448,7 @@
    * toward the camera (zero hard-edged circles!).
    */
   E.steamTop = function (x, y, r, t, o) {
+    if (E.K3D && E.K3D.active) { E.K3D.onSteamTop(x, y, r, t, o); return; }
     o = o || {};
     const c = E.ctx;
     const n = o.n || 10;
@@ -4112,6 +4573,7 @@
    * with shimmering specular streaks and soft concentric ripples — never a rigid pipe).
    */
   E.pourStream = function (x0, y0, x1, y1, k, o) {
+    if (E.K3D && E.K3D.active) { E.K3D.onPourStream(x0, y0, x1, y1, k, o); return; }
     o = o || {};
     if (k <= 0.01) return;
     const c = E.ctx;
@@ -4254,6 +4716,7 @@
    * the squeezed lemon into the pan!
    */
   E.lemonSpritz = function (x0, y0, x1, y1, t, k, o) {
+    if (E.K3D && E.K3D.active) { E.K3D.onLemonSpritz(x0, y0, x1, y1, t, k, o); return; }
     o = o || {};
     if (k <= 0.02) return;
     const c = E.ctx;
@@ -4287,6 +4750,7 @@
    * and fluttering coriander!
    */
   E.spiceRain = function (x0, y0, x1, y1, t, k, o) {
+    if (E.K3D && E.K3D.active) { E.K3D.onSpiceRain(x0, y0, x1, y1, t, k, o); return; }
     o = o || {};
     if (k <= 0.02) return;
     const c = E.ctx;
@@ -4430,6 +4894,39 @@
         c.moveTo(-ls * 0.45, 0);
         c.lineTo(ls * 0.45, 0);
         c.stroke();
+      } else if (kind === 'ragi') {
+        const sz = 2.2 + E.hash(seed + 80 + i) * 2.4;
+        c.fillStyle = i % 3 === 0 ? '#A57F72' : i % 2 ? '#845C50' : '#654238';
+        c.beginPath();
+        c.arc(px, py, sz, 0, TAU);
+        c.fill();
+      } else if (kind === 'dicedOnion') {
+        const sz = 4.2 + E.hash(seed + 80 + i) * 3.0;
+        c.translate(px, py);
+        c.rotate(ph * 4 + i);
+        c.fillStyle = i % 2 ? '#F6EAF0' : '#BE6A8B';
+        c.beginPath();
+        c.roundRect(-sz * 0.7, -sz * 0.6, sz * 1.4, sz * 1.2, 2);
+        c.fill();
+      } else if (kind === 'chilliRing') {
+        c.translate(px, py);
+        c.rotate(ph * 4 + i);
+        c.strokeStyle = '#3F8624';
+        c.lineWidth = 3.2;
+        c.beginPath();
+        c.arc(0, 0, 6.2, 0, TAU);
+        c.stroke();
+        c.fillStyle = '#DDF0B8';
+        c.beginPath();
+        c.arc(0, 0, 3.4, 0, TAU);
+        c.fill();
+      } else if (kind === 'cumin') {
+        c.translate(px, py);
+        c.rotate(ph * 5 + i);
+        c.fillStyle = i % 2 ? '#8B5E2E' : '#5E3B18';
+        c.beginPath();
+        c.ellipse(0, 0, 6.2, 2.2, 0, 0, TAU);
+        c.fill();
       } else {
         /* rava semolina granules */
         const s = 2.6 + E.hash(seed + 80 + i) * 2.4;
@@ -4443,6 +4940,49 @@
     c.restore();
   };
 
+  /**
+   * heroServeFrame — renders a full-frame photorealistic DSLR hero dish image
+   * (plate + dish + props + table included in one cohesive photograph) for the
+   * intro hook, final serve reveal, and Instagram carousel cover/serve slides.
+   * Smoothly crossfades over the 3D cooking scene via `o.alpha` and applies a
+   * subtle cinematic Ken Burns push-in via `o.zoom`.
+   */
+  E.heroServeFrame = function (img, o) {
+    o = o || {};
+    const alpha = o.alpha == null ? 1 : E.clamp(o.alpha, 0, 1);
+    if (!img || alpha <= 0.005) return false;
+    const iw = img.naturalWidth || img.width;
+    const ih = img.naturalHeight || img.height;
+    if (!iw || !ih) return false;
+
+    const c = E.ctx;
+    const W = E.W, H = E.H;
+    const zoom = o.zoom == null ? 1 : o.zoom;
+    const panX = o.panX || 0;
+    const panY = o.panY || 0;
+    const cover = Math.max(W / iw, H / ih) * zoom;
+    const dw = iw * cover;
+    const dh = ih * cover;
+
+    c.save();
+    c.setTransform(1, 0, 0, 1, 0, 0);
+    c.globalAlpha = alpha;
+    c.globalCompositeOperation = 'source-over';
+    c.imageSmoothingEnabled = true;
+    c.imageSmoothingQuality = 'high';
+    c.drawImage(img, (W - dw) / 2 + panX, (H - dh) / 2 + panY, dw, dh);
+
+    if (o.vignette !== false) {
+      const vg = c.createRadialGradient(W * 0.5, H * 0.48, W * 0.34, W * 0.5, H * 0.5, W * 0.74);
+      vg.addColorStop(0, 'rgba(0,0,0,0)');
+      vg.addColorStop(1, `rgba(18,10,4,${o.vignetteAlpha != null ? o.vignetteAlpha : 0.22})`);
+      c.fillStyle = vg;
+      c.fillRect(0, 0, W, H);
+    }
+    c.restore();
+    return true;
+  };
+
   /* ===================================================================== UI */
 
   /**
@@ -4450,6 +4990,7 @@
    * title with subtle warm shadow and golden hairline accent.
    */
   E.cookingHeader = function (o) {
+    if (E.suppressHud) return;
     o = o || {};
     const c = E.ctx;
 
@@ -4516,6 +5057,7 @@
    * videos: dish title, prep metadata, staggered spring-in illustrated icons.
    */
   E.ingredientCard = function (t, o) {
+    if (E.K3D && E.K3D.active) E.K3D.markIngredientCard();
     o = o || {};
     const c = E.ctx;
     const dur = o.duration || 2.8;
@@ -4625,6 +5167,7 @@
    * badge, smooth progress bar fill, and clean typographic hierarchy.
    */
   E.stepBar = function (o) {
+    if (E.suppressHud) return;
     o = o || {};
     const c = E.ctx;
     const y = o.y == null ? 920 : o.y;
@@ -4727,6 +5270,7 @@
    * timerCard — crisp floating simmer/cook timer pill card.
    */
   E.timerCard = function (k, o) {
+    if (E.suppressHud) return;
     o = o || {};
     if (k <= 0.01) return;
     const c = E.ctx;

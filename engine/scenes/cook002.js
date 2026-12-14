@@ -22,17 +22,12 @@
   const PR = 304;                      // serving plate radius (room for chutney katori!)
   const INTRO = 2.8;
   const STEP_DURS = [7.6, 2.8, 2.8, 2.8, 2.8, 4.0];
-  const STEP_STARTS = [];
-  {
-    let acc = 0;
-    for (const d of STEP_DURS) {
-      STEP_STARTS.push(acc);
-      acc += d;
-    }
-  }
-  const TOTAL_COOK = STEP_DURS.reduce((a, b) => a + b, 0);
+  const TL = E.recipeTimeline(STEP_DURS);
+  const STEP_STARTS = TL.starts;
+  const TOTAL_COOK = TL.total;
   const BAR_Y = 928;
   const HS = 104;
+  const handEnv = E.handEnv;
 
   const STEPS = [
     { label: 'Temper', amount: 'ghee, mustard, dal, cashew, leaves' },
@@ -52,25 +47,8 @@
     ['lemon', 'LEMON', '1'], ['salt', 'SALT', 'to taste'],
   ];
 
-  function stepAt(tt) {
-    for (let k = STEP_STARTS.length - 1; k >= 0; k--) {
-      if (tt >= STEP_STARTS[k]) return { k, tk: tt - STEP_STARTS[k], dur: STEP_DURS[k] };
-    }
-    return { k: 0, tk: 0, dur: STEP_DURS[0] };
-  }
-
-  function built(j, cur, t0, t1) {
-    if (j < cur.k) return 1;
-    if (j > cur.k) return 0;
-    return E.easeOut(E.seg(cur.tk, t0, t1));
-  }
-
-  function handEnv(tk, a, b, ramp) {
-    const r = ramp || 0.30;
-    const enter = E.easeOut(E.seg(tk, a, a + r));
-    const exit = 1 - E.easeIn(E.seg(tk, b - r, b));
-    return E.clamp(enter * exit, 0, 1);
-  }
+  const stepAt = TL.stepAt;
+  const built = TL.built;
 
   function swirlAt(tt) {
     const s0 = E.ease(E.seg(tt, STEP_STARTS[0] + 6.25, STEP_STARTS[1] - 0.10)) * 0.65;
@@ -470,56 +448,19 @@
     const img = E.IMG && E.IMG.upma_dish;
     const rad = PR * 0.72;
 
-    if (!img) {
-      E.upmaBed(px, py, rad, { appear: 1, glossy: 0.7, seed: 1120 });
-      E.rava(px, py, rad * 0.85, { n: 220, size: 4.5, appear: 1, seed: 1130 });
-    } else {
-      /* Rich contact shadow grounding the katori-molded upma dome onto the plate well */
-      E.softShadow(px + 6, py + 14, rad * 1.08, rad * 1.04, 0.44);
-
-      c.save();
-      c.beginPath();
-      c.arc(px, py, rad, 0, E.TAU);
-      c.clip();
-      /* Zoom cleanly into the katori-molded upma dome so no outer slate edge shows */
-      const imgRad = rad * 1.18;
-      c.drawImage(img, px - imgRad, py - imgRad, imgRad * 2, imgRad * 2);
-
-      /* Natural dome shading & seamless seating into the stoneware plate well */
-      const vg = c.createRadialGradient(
-        px - rad * 0.20, py - rad * 0.24, rad * 0.42,
-        px, py, rad);
-      vg.addColorStop(0, 'rgba(0,0,0,0)');
-      vg.addColorStop(0.76, 'rgba(42,26,10,0.12)');
-      vg.addColorStop(1, 'rgba(20,12,4,0.48)');
-      c.fillStyle = vg;
-      c.fillRect(px - rad, py - rad, rad * 2, rad * 2);
-
-      /* Warm specular studio light sweep across the hot upma */
-      const k = E.seg(cur.tk, 1.55, 2.65);
-      if (k > 0 && k < 1) {
-        const sx = px - rad * 1.6 + k * rad * 3.2;
-        const sg = c.createLinearGradient(sx - rad * 0.5, py - rad, sx + rad * 0.5, py + rad);
-        sg.addColorStop(0, 'rgba(255,250,235,0)');
-        sg.addColorStop(0.5, 'rgba(255,250,235,0.20)');
-        sg.addColorStop(1, 'rgba(255,250,235,0)');
-        c.globalCompositeOperation = 'lighter';
-        c.fillStyle = sg;
-        c.fillRect(px - rad, py - rad, rad * 2, rad * 2);
-        c.globalCompositeOperation = 'source-over';
-      }
-      c.restore();
-
-      /* Soft upper-left rim highlight on the upma dome */
-      c.save();
-      c.beginPath();
-      c.arc(px, py, rad * 0.992, -2.55, -0.75);
-      c.lineWidth = 2.4;
-      c.lineCap = 'round';
-      c.strokeStyle = 'rgba(255,248,228,0.28)';
-      c.stroke();
-      c.restore();
-    }
+    E.platedPhoto(px, py, rad, img, {
+      imgScale: 1.18,
+      dome: 1.25,
+      shadowAlpha: 0.44,
+      sweep: E.seg(cur.tk, 1.55, 2.65),
+      arcStart: -2.55,
+      arcEnd: -0.75,
+      catchlight: 'rgba(255,248,228,0.28)',
+      fallback: () => {
+        E.upmaBed(px, py, rad, { appear: 1, glossy: 0.7, seed: 1120 });
+        E.rava(px, py, rad * 0.85, { n: 220, size: 4.5, appear: 1, seed: 1130 });
+      },
+    });
 
     /* Fresh lemon wedge resting cleanly on the ceramic rim */
     const gar = E.backOut(E.seg(cur.tk, 1.25, 1.85));

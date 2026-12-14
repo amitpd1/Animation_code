@@ -43,12 +43,30 @@
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.globalAlpha = 1;
     ctx.globalCompositeOperation = 'source-over';
-    ctx.fillStyle = E.PAL.paper;
-    ctx.fillRect(0, 0, E.W, E.H);
+    if (E.K3D) {
+      E.K3D.beginFrame(t);
+      ctx.clearRect(0, 0, E.W, E.H);
+    } else {
+      ctx.fillStyle = E.PAL.paper;
+      ctx.fillRect(0, 0, E.W, E.H);
+    }
 
     pickShot(t).draw(t);
 
-    E.paper({ grain: 0.42 });
+    if (E.K3D && E.K3D.active) {
+      /* GRADE_SHADER in kitchen3d already applies optical vignette + subtle film grain on GPU */
+      E.K3D.compositeUnder(ctx);
+    } else {
+      if (E.K3D) {
+        ctx.save();
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        ctx.globalCompositeOperation = 'destination-over';
+        ctx.fillStyle = E.PAL.paper;
+        ctx.fillRect(0, 0, E.W, E.H);
+        ctx.restore();
+      }
+      E.paper({ grain: 0.42 });
+    }
   }
 
   window.__renderFrame = function (t) {

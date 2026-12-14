@@ -107,6 +107,9 @@
     E.W = ctx.canvas.width;
     E.H = ctx.canvas.height;
     E._paper = null;
+    E._paperPattern = null;
+    E._paperPatternCtx = null;
+    E._vignetteGrad = null;
   };
 
   /* ------------------------------------------------------------ tracing */
@@ -290,10 +293,12 @@
     c.scale(zoom || 1, zoom || 1);
     c.translate(-cx, -cy);
     E._cam = { cx, cy, zoom: zoom || 1, rot: rot || 0 };
+    if (E.K3D && E.K3D.active) E.K3D.setCamera(zoom || 1, rot || 0);
   };
   E.camEnd = function () {
     E.ctx.restore();
     E._cam = null;
+    if (E.K3D && E.K3D.active) E.K3D.clearCamMatrix();
   };
   E.toScreen = function (x, y) {
     const k = E._cam;
@@ -323,24 +328,36 @@
     return off;
   }
 
-  /** Grain + vignette over the whole frame, drawn last. */
+  /** Grain + vignette over the whole frame, drawn last (cached pattern & gradient). */
   E.paper = function (o) {
     o = o || {};
     if (!E._paper) E._paper = buildPaper();
     const c = E.ctx;
-    const pattern = c.createPattern(E._paper, 'repeat');
-    c.save();
-    c.globalAlpha = o.grain == null ? 0.5 : o.grain;
-    c.fillStyle = pattern;
-    c.fillRect(0, 0, E.W, E.H);
-    c.restore();
+    const grain = o.grain == null ? 0.5 : o.grain;
+    if (grain > 0.001) {
+      if (!E._paperPattern || E._paperPatternCtx !== c) {
+        E._paperPattern = c.createPattern(E._paper, 'repeat');
+        E._paperPatternCtx = c;
+      }
+      c.save();
+      c.globalAlpha = grain;
+      c.fillStyle = E._paperPattern;
+      c.fillRect(0, 0, E.W, E.H);
+      c.restore();
+    }
 
     if (o.vignette !== false) {
-      const g = c.createRadialGradient(E.W / 2, E.H * 0.45, E.H * 0.25, E.W / 2, E.H * 0.5, E.H * 0.78);
-      g.addColorStop(0, 'rgba(27,25,21,0)');
-      g.addColorStop(1, 'rgba(27,25,21,0.22)');
+      if (!E._vignetteGrad || E._vignetteCtx !== c || E._vignetteW !== E.W || E._vignetteH !== E.H) {
+        const g = c.createRadialGradient(E.W / 2, E.H * 0.45, E.H * 0.25, E.W / 2, E.H * 0.5, E.H * 0.78);
+        g.addColorStop(0, 'rgba(27,25,21,0)');
+        g.addColorStop(1, 'rgba(27,25,21,0.22)');
+        E._vignetteGrad = g;
+        E._vignetteCtx = c;
+        E._vignetteW = E.W;
+        E._vignetteH = E.H;
+      }
       c.save();
-      c.fillStyle = g;
+      c.fillStyle = E._vignetteGrad;
       c.fillRect(0, 0, E.W, E.H);
       c.restore();
     }

@@ -22,37 +22,14 @@
   const PR = 304;                      // serving plate radius
   const INTRO = 2.4;
   const STEP_DURS = [5.2, 5.4, 3.0, 5.8, 4.2];
-  const STEP_STARTS = [];
-  {
-    let acc = 0;
-    for (const d of STEP_DURS) {
-      STEP_STARTS.push(acc);
-      acc += d;
-    }
-  }
-  const TOTAL_COOK = STEP_DURS.reduce((a, b) => a + b, 0);
+  const TL = E.recipeTimeline(STEP_DURS);
+  const STEP_STARTS = TL.starts;
+  const TOTAL_COOK = TL.total;
   const BAR_Y = 928;
   const HS = 104;
-
-  function stepAt(tt) {
-    for (let k = STEP_STARTS.length - 1; k >= 0; k--) {
-      if (tt >= STEP_STARTS[k]) return { k, tk: tt - STEP_STARTS[k], dur: STEP_DURS[k] };
-    }
-    return { k: 0, tk: 0, dur: STEP_DURS[0] };
-  }
-
-  function built(j, cur, t0, t1) {
-    if (j < cur.k) return 1;
-    if (j > cur.k) return 0;
-    return E.easeOut(E.seg(cur.tk, t0, t1));
-  }
-
-  function handEnv(tk, a, b, ramp) {
-    const r = ramp || 0.28;
-    const enter = E.easeOut(E.seg(tk, a, a + r));
-    const exit = 1 - E.easeIn(E.seg(tk, b - r, b));
-    return E.clamp(enter * exit, 0, 1);
-  }
+  const stepAt = TL.stepAt;
+  const built = TL.built;
+  const handEnv = E.handEnv;
 
   function stepBarInfo(cur) {
     const tk = cur.tk;
@@ -188,6 +165,7 @@
   /** Sparkling faceted mishri (rock sugar) crystals that dissolve smoothly when whisked. */
   function drawMishriInBowl(x, y, r, appear, blend, swirl) {
     if (appear <= 0.01) return;
+    if (E.K3D && E.K3D.active) { E.K3D.emitMishri(x, y, r, appear, blend, swirl); return; }
     const vis = 1 - blend * 0.94;
     if (vis <= 0.02) return;
     const c = E.ctx;
@@ -296,6 +274,8 @@
         c.fill();
       }
 
+      if (E.K3D && E.K3D.active) continue;
+
       c.save();
       c.translate(sx, sy);
       c.rotate(rot);
@@ -313,12 +293,14 @@
       c.fill();
       c.restore();
     }
+    if (E.K3D && E.K3D.active) E.K3D.emitSaffron(x, y, r, appear);
     c.restore();
   }
 
   /** Slivered ivory almonds, vibrant green pistachio bits & plump golden raisins. */
   function drawDryFruitsInBowl(x, y, r, appear) {
     if (appear <= 0.01) return;
+    if (E.K3D && E.K3D.active) { E.K3D.emitDryFruits(x, y, r, appear); return; }
     const c = E.ctx;
     c.save();
     for (let i = 0; i < 24; i++) {
@@ -377,6 +359,7 @@
   /** Sacred fresh green Tulsi leaves arranged gently on center-top of Panchamrit. */
   function drawTulsiInBowl(x, y, r, appear) {
     if (appear <= 0.01) return;
+    if (E.K3D && E.K3D.active) { E.K3D.emitTulsi(x, y, r, appear); return; }
     const c = E.ctx;
     const leaves = [
       [-16, 10, -2.4, 28],
@@ -420,47 +403,6 @@
       c.restore();
     });
     c.restore();
-  }
-
-  /** Top-down steel wire balloon whisk held in hand for Step 3 smooth blending. */
-  function drawHandWhisk(wx, wy, ang, s, reach, spin) {
-    const c = E.ctx;
-    const len = reach * s;
-    const tipX = wx + Math.cos(ang) * len;
-    const tipY = wy + Math.sin(ang) * len;
-
-    c.save();
-    c.translate(tipX, tipY);
-    c.rotate(ang + Math.PI);
-
-    E.softShadow(0.08 * s, 0.14 * s, 0.55 * s, 0.38 * s, 0.22);
-
-    for (let i = 0; i < 4; i++) {
-      const spread = (i - 1.5) * 0.14 + Math.sin(spin * 2 + i) * 0.03;
-      c.save();
-      c.scale(1, 0.65 + Math.abs(spread));
-      c.strokeStyle = i % 2 === 0 ? '#D4DCE0' : '#9AA4AA';
-      c.lineWidth = 2.4;
-      c.beginPath();
-      c.ellipse(0.08 * s, spread * 0.22 * s, 0.42 * s, 0.20 * s, spread * 0.4, 0, TAU);
-      c.stroke();
-      c.restore();
-    }
-
-    const hg = c.createLinearGradient(0, -0.09 * s, 0, 0.09 * s);
-    hg.addColorStop(0, '#F0F4F6');
-    hg.addColorStop(0.5, '#BDC7CB');
-    hg.addColorStop(1, '#757E84');
-    c.fillStyle = hg;
-    c.beginPath();
-    c.roundRect(0.42 * s, -0.085 * s, Math.max(0.4 * s, len - 0.68 * s), 0.17 * s, 0.08 * s);
-    c.fill();
-    c.strokeStyle = 'rgba(34,38,42,0.72)';
-    c.lineWidth = 2;
-    c.stroke();
-    c.restore();
-
-    E.handTop(wx, wy, s, { rot: ang + Math.PI / 2, pose: 'grip' });
   }
 
   /* ------------------------------------------------------------ the bowl */
@@ -673,7 +615,7 @@
           const wy = E.lerp(520, wyBase, envW);
           const ang = Math.atan2(tipY - wy, tipX - wx);
           const dist = Math.hypot(tipX - wx, tipY - wy);
-          drawHandWhisk(wx, wy, ang, HS, dist / HS, tk * 8);
+          E.handWhisk(wx, wy, ang, HS, { reach: dist / HS, spin: tk * 8 });
         }
         break;
       }
@@ -734,48 +676,6 @@
   }
 
   /* ---------------------------------------------- shared hero dish & serve */
-
-  /** Ceremonial brushed-brass prasad spoon resting beside the katori on the plate. */
-  function drawBrassSpoon(x, y, ang, s) {
-    const c = E.ctx;
-    c.save();
-    c.translate(x, y);
-    c.rotate(ang);
-    E.softShadow(4, 9, 0.95 * s, 0.28 * s, 0.28);
-
-    const hg = c.createLinearGradient(0, -0.08 * s, 0, 0.08 * s);
-    hg.addColorStop(0, '#FAEAAB');
-    hg.addColorStop(0.5, '#D4A848');
-    hg.addColorStop(1, '#8D6316');
-    c.beginPath();
-    c.moveTo(0.26 * s, -0.045 * s);
-    c.lineTo(1.58 * s, -0.085 * s);
-    c.arc(1.58 * s, 0, 0.085 * s, -Math.PI / 2, Math.PI / 2);
-    c.lineTo(0.26 * s, 0.045 * s);
-    c.closePath();
-    c.fillStyle = hg;
-    c.fill();
-    c.lineWidth = 1.6;
-    c.strokeStyle = 'rgba(66,42,8,0.60)';
-    c.stroke();
-
-    const bg = c.createLinearGradient(-0.36 * s, -0.26 * s, 0.32 * s, 0.26 * s);
-    bg.addColorStop(0, '#FDF0BA');
-    bg.addColorStop(0.5, '#D4A542');
-    bg.addColorStop(1, '#7D5612');
-    c.beginPath();
-    c.ellipse(0, 0, 0.36 * s, 0.24 * s, 0, 0, TAU);
-    c.fillStyle = bg;
-    c.fill();
-    c.strokeStyle = 'rgba(66,42,8,0.64)';
-    c.stroke();
-
-    c.fillStyle = 'rgba(255,250,224,0.45)';
-    c.beginPath();
-    c.ellipse(-0.08 * s, -0.06 * s, 0.16 * s, 0.08 * s, -0.3, 0, TAU);
-    c.fill();
-    c.restore();
-  }
 
   /** Natural soft-matte rose petals scattered gracefully as auspicious prasad styling. */
   function drawRosePetals(cx, cy, appear) {
@@ -856,7 +756,11 @@
 
     const petalArr = o.petals == null ? 1 : o.petals;
     if (petalArr > 0.01) {
-      drawRosePetals(888 + (1 - petalArr) * 280 - leave * 1160, 276, petalArr);
+      if (E.K3D && E.K3D.active) {
+        E.K3D.onTableGarnish(888 + (1 - petalArr) * 280 - leave * 1160, 276, petalArr, { kind: 'rose' });
+      } else {
+        drawRosePetals(888 + (1 - petalArr) * 280 - leave * 1160, 276, petalArr);
+      }
     }
 
     E.plateTop(px, py, PR, { seed: 470 });
@@ -864,60 +768,32 @@
     const img = E.IMG && E.IMG.panchamrit_dish;
     const rad = PR * 0.70;
 
-    if (!img) {
-      E.brassBowl(px, py, rad, { seed: 475, trivet: false });
-      E.panClip(px, py, rad * 0.86, () => {
-        E.panFill(px, py, rad * 0.86, { fill: '#F8F3E4', level: 0.92, t });
-        drawSaffronInBowl(px, py, rad * 0.72, 1, 1);
-        drawDryFruitsInBowl(px, py, rad * 0.68, 1);
-        drawTulsiInBowl(px, py, rad * 0.8, 1);
-      });
-    } else {
-      E.softShadow(px + 8, py + 15, rad * 1.10, rad * 1.05, 0.44);
-      E.softShadow(px + 2, py + 5, rad * 1.02, rad * 1.00, 0.34);
-
-      c.save();
-      c.beginPath();
-      c.arc(px, py, rad, 0, TAU);
-      c.clip();
-      const imgRad = rad * 1.372;
-      c.drawImage(img, px - imgRad, py - imgRad - rad * 0.028, imgRad * 2, imgRad * 2);
-
-      const vg = c.createRadialGradient(px, py, rad * 0.92, px, py, rad);
-      vg.addColorStop(0, 'rgba(0,0,0,0)');
-      vg.addColorStop(1, 'rgba(32,18,6,0.18)');
-      c.fillStyle = vg;
-      c.fillRect(px - rad, py - rad, rad * 2, rad * 2);
-
-      const k = o.sweep || 0;
-      if (k > 0 && k < 1) {
-        const sx = px - rad * 1.6 + k * rad * 3.2;
-        const sg = c.createLinearGradient(sx - rad * 0.5, py - rad, sx + rad * 0.5, py + rad);
-        sg.addColorStop(0, 'rgba(255,250,235,0)');
-        sg.addColorStop(0.5, 'rgba(255,250,235,0.22)');
-        sg.addColorStop(1, 'rgba(255,250,235,0)');
-        c.globalCompositeOperation = 'lighter';
-        c.fillStyle = sg;
-        c.fillRect(px - rad, py - rad, rad * 2, rad * 2);
-        c.globalCompositeOperation = 'source-over';
-      }
-      c.restore();
-
-      c.save();
-      c.beginPath();
-      c.arc(px, py, rad * 0.992, -2.55, -0.95);
-      c.lineWidth = 2.6;
-      c.lineCap = 'round';
-      c.strokeStyle = 'rgba(255,248,216,0.48)';
-      c.stroke();
-      c.restore();
-    }
+    E.platedPhoto(px, py, rad, img, {
+      imgScale: 1.372,
+      dome: 1.15,
+      yOffset: -0.028,
+      doubleShadow: true,
+      tightVignette: true,
+      sweep: o.sweep || 0,
+      arcStart: -2.55,
+      arcEnd: -0.95,
+      catchlight: 'rgba(255,248,216,0.48)',
+      fallback: () => {
+        E.brassBowl(px, py, rad, { seed: 475, trivet: false });
+        E.panClip(px, py, rad * 0.86, () => {
+          E.panFill(px, py, rad * 0.86, { fill: '#F8F3E4', level: 0.92, t });
+          drawSaffronInBowl(px, py, rad * 0.72, 1, 1);
+          drawDryFruitsInBowl(px, py, rad * 0.68, 1);
+          drawTulsiInBowl(px, py, rad * 0.8, 1);
+        });
+      },
+    });
 
     const sp = o.spoon == null ? 1 : o.spoon;
     if (sp > 0.01) {
       const spX = px + PR * 0.80 + (1 - sp) * 90;
       const spY = py + PR * 0.44;
-      drawBrassSpoon(spX, spY, 1.24, 98 * sp);
+      E.tableSpoon(spX, spY, 1.24, 98 * sp, { metal: 'brass' });
     }
 
     c.restore();

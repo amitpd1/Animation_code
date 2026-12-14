@@ -19,17 +19,33 @@
     "build:ep002": "node voiceover.mjs --episode=ep002 && node render.mjs --scene=ep002 --clip --fps=30 --out=out/ep002.mp4 && node voiceover.mjs --episode=ep002 --reuse",
     "sheet:cook001": "node render.mjs --scene=cook001 --sheet --cols=4 --out=out/cook001_sheet.png",
     "clip:cook001": "node render.mjs --scene=cook001 --clip --fps=30 --out=out/cook001.mp4",
-    "build:cook001": "node render.mjs --scene=cook001 --clip --fps=30 --out=out/cook001.mp4",
+    "carousel:cook001": "node render.mjs --scene=cook001 --carousel",
+    "build:cook001": "node render.mjs --scene=cook001 --clip --carousel --fps=30 --out=out/cook001.mp4",
     "sheet:cook002": "node render.mjs --scene=cook002 --sheet --cols=4 --out=out/cook002_sheet.png",
     "clip:cook002": "node render.mjs --scene=cook002 --clip --fps=30 --out=out/cook002.mp4",
-    "build:cook002": "node render.mjs --scene=cook002 --clip --fps=30 --out=out/cook002.mp4",
+    "carousel:cook002": "node render.mjs --scene=cook002 --carousel",
+    "build:cook002": "node render.mjs --scene=cook002 --clip --carousel --fps=30 --out=out/cook002.mp4",
     "sheet:cook003": "node render.mjs --scene=cook003 --sheet --cols=4 --out=out/cook003_sheet.png",
     "clip:cook003": "node render.mjs --scene=cook003 --clip --fps=30 --out=out/cook003.mp4",
-    "build:cook003": "node render.mjs --scene=cook003 --clip --fps=30 --out=out/cook003.mp4",
+    "carousel:cook003": "node render.mjs --scene=cook003 --carousel",
+    "build:cook003": "node render.mjs --scene=cook003 --clip --carousel --fps=30 --out=out/cook003.mp4",
+    "sheet:cook004": "node render.mjs --scene=cook004 --sheet --cols=4 --out=out/cook004_sheet.png",
+    "clip:cook004": "node render.mjs --scene=cook004 --clip --fps=30 --out=out/cook004.mp4",
+    "carousel:cook004": "node render.mjs --scene=cook004 --carousel",
+    "build:cook004": "node render.mjs --scene=cook004 --clip --carousel --fps=30 --out=out/cook004.mp4",
+    "sheet:cook005": "node render.mjs --scene=cook005 --sheet --cols=4 --out=out/cook005_sheet.png",
+    "clip:cook005": "node render.mjs --scene=cook005 --clip --fps=30 --out=out/cook005.mp4",
+    "carousel:cook005": "node render.mjs --scene=cook005 --carousel",
+    "build:cook005": "node render.mjs --scene=cook005 --clip --carousel --fps=30 --out=out/cook005.mp4",
+    "sheet:cook006": "node render.mjs --scene=cook006 --sheet --cols=4 --out=out/cook006_sheet.png",
+    "clip:cook006": "node render.mjs --scene=cook006 --clip --fps=30 --out=out/cook006.mp4",
+    "carousel:cook006": "node render.mjs --scene=cook006 --carousel",
+    "build:cook006": "node render.mjs --scene=cook006 --clip --carousel --fps=30 --out=out/cook006.mp4",
     "studio": "node serve.mjs"
   },
   "dependencies": {
-    "puppeteer-core": "^23.0.0"
+    "puppeteer-core": "^23.0.0",
+    "three": "^0.187.0"
   },
   "devDependencies": {
     "ffmpeg-static": "^5.2.0"

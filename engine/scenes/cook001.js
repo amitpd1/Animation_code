@@ -47,25 +47,8 @@
     ['coriander', 'CORIANDER', 'handful'],
   ];
 
-  function stepAt(tt) {
-    if (tt >= SERVE_T) return { k: 5, tk: tt - SERVE_T };
-    const k = Math.floor(tt / STEP);
-    return { k, tk: tt - k * STEP };
-  }
-
-  function built(j, cur, t0, t1) {
-    if (j < cur.k) return 1;
-    if (j > cur.k) return 0;
-    return E.easeOut(E.seg(cur.tk, t0, t1));
-  }
-
-  /** Smooth enter/exit envelope for a hand during [a, b]. */
-  function handEnv(tk, a, b, ramp) {
-    const r = ramp || 0.32;
-    const enter = E.easeOut(E.seg(tk, a, a + r));
-    const exit = 1 - E.easeIn(E.seg(tk, b - r, b));
-    return E.clamp(enter * exit, 0, 1);
-  }
+  const TL = E.recipeTimeline([STEP, STEP, STEP, STEP, STEP, 4.0]);
+  const handEnv = E.handEnv;
 
   /** Cumulative gentle swirl angle driven by active stirring beats. */
   function swirlAt(tt) {
@@ -79,18 +62,18 @@
 
   function drawPan(t, tt, cur, dx) {
     const c = E.ctx;
-    const b0 = built(0, cur, 0.38, 1.85);   // ghee pool
-    const b1 = built(1, cur, 0.25, 1.15);   // mustard, peanuts, curry leaves
-    const b2 = built(2, cur, 0.25, 1.10);   // onions
-    const b3 = built(3, cur, 0.22, 1.30);   // poha + turmeric
-    const b4 = built(4, cur, 1.45, 2.35);   // coriander garnish
+    const b0 = TL.built(0, cur, 0.38, 1.85);   // ghee pool
+    const b1 = TL.built(1, cur, 0.25, 1.15);   // mustard, peanuts, curry leaves
+    const b2 = TL.built(2, cur, 0.25, 1.10);   // onions
+    const b3 = TL.built(3, cur, 0.22, 1.30);   // poha + turmeric
+    const b4 = TL.built(4, cur, 1.45, 2.35);   // coriander garnish
 
     /* Physical cooking transformations across time */
     const swirl = swirlAt(tt);
     const peanutToast = E.seg(tt, 1 * STEP + 0.7, 3 * STEP + 0.8);
     const onionCook = E.seg(tt, 2 * STEP + 0.9, 3 * STEP + 1.2);
     const turmericBlend = E.ease(E.seg(tt, 3 * STEP + 0.95, 4 * STEP - 0.15));
-    const lemonGloss = built(4, cur, 0.45, 1.30);
+    const lemonGloss = TL.built(4, cur, 0.45, 1.30);
     const flame = cur.k < 5 ? (cur.k === 4 ? 0.35 : 0.92) : 0;
 
     c.save();
@@ -335,52 +318,16 @@
     const img = E.IMG && E.IMG.poha_dish;
     const rad = PR * 0.742;
 
-    if (!img) {
-      E.pohaBed(px, py, rad, { appear: 1, turmeric: 1, seed: 1120 });
-      E.flakes(px, py, rad, { n: 220, size: 24, appear: 1, turmeric: 1, seed: 1130 });
-    } else {
-      E.softShadow(px + 5, py + 12, rad * 1.05, rad * 1.00, 0.36);
-
-      c.save();
-      c.beginPath();
-      c.arc(px, py, rad, 0, E.TAU);
-      c.clip();
-      c.drawImage(img, px - rad, py - rad, rad * 2, rad * 2);
-
-      /* Seamless rim seating into the ceramic well */
-      const vg = c.createRadialGradient(
-        px - rad * 0.22, py - rad * 0.26, rad * 0.36,
-        px, py, rad);
-      vg.addColorStop(0, 'rgba(0,0,0,0)');
-      vg.addColorStop(0.76, 'rgba(62,32,8,0.08)');
-      vg.addColorStop(1, 'rgba(38,18,4,0.48)');
-      c.fillStyle = vg;
-      c.fillRect(px - rad, py - rad, rad * 2, rad * 2);
-
-      /* Warm studio light sweep across the plated poha */
-      const k = E.seg(cur.tk, 1.55, 2.65);
-      if (k > 0 && k < 1) {
-        const sx = px - rad * 1.6 + k * rad * 3.2;
-        const sg = c.createLinearGradient(sx - rad * 0.5, py - rad, sx + rad * 0.5, py + rad);
-        sg.addColorStop(0, 'rgba(255,250,235,0)');
-        sg.addColorStop(0.5, 'rgba(255,250,235,0.20)');
-        sg.addColorStop(1, 'rgba(255,250,235,0)');
-        c.globalCompositeOperation = 'lighter';
-        c.fillStyle = sg;
-        c.fillRect(px - rad, py - rad, rad * 2, rad * 2);
-        c.globalCompositeOperation = 'source-over';
-      }
-      c.restore();
-
-      /* Soft porcelain catchlight where dish meets well */
-      c.save();
-      c.beginPath();
-      c.arc(px, py, rad * 0.995, 0, E.TAU);
-      c.lineWidth = 2.6;
-      c.strokeStyle = 'rgba(255,248,228,0.34)';
-      c.stroke();
-      c.restore();
-    }
+    E.platedPhoto(px, py, rad, img, {
+      imgScale: 1.0,
+      dome: 1.18,
+      shadowAlpha: 0.36,
+      sweep: E.seg(cur.tk, 1.55, 2.65),
+      fallback: () => {
+        E.pohaBed(px, py, rad, { appear: 1, turmeric: 1, seed: 1120 });
+        E.flakes(px, py, rad, { n: 220, size: 24, appear: 1, turmeric: 1, seed: 1130 });
+      },
+    });
 
     /* Fresh drawn lemon wedges resting naturally on the ceramic rim */
     const lem = E.backOut(E.seg(cur.tk, 1.25, 1.85));
@@ -408,7 +355,7 @@
     /* Subtle breathing studio camera across cooking steps */
     const inCooking = t >= INTRO;
     const tt = Math.max(0, t - INTRO);
-    const cur = stepAt(tt);
+    const cur = TL.stepAt(tt);
     const serving = inCooking && cur.k === 5;
     const panLeave = serving ? E.easeIn(E.seg(cur.tk, 0, 0.62)) : 0;
 

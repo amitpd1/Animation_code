@@ -4,6 +4,14 @@
 <meta charset="utf-8">
 <title>Param Kisan — Studio</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<script type="importmap">
+{
+  "imports": {
+    "three": "/node_modules/three/build/three.module.js",
+    "three/addons/": "/node_modules/three/examples/jsm/"
+  }
+}
+</script>
 <style>
   :root { color-scheme: dark; }
   * { box-sizing: border-box; }
@@ -108,17 +116,51 @@
   </p>
 </div>
 
-<script>
+<script type="module">
 /* The browser loads exactly the files render.mjs would load for the same
    episode, so the live scrub can never disagree with the render. Pick an
-   episode with ?scene=ep002 (default ep001). */
-(function () {
-  const SCENE = new URLSearchParams(location.search).get('scene') || 'ep001';
+   episode with ?scene=ep002 (default ep001). Pass ?mode=2d to view legacy 2D. */
+(async function () {
+  const params = new URLSearchParams(location.search);
+  const SCENE = params.get('scene') || 'ep001';
+  const force2d = params.get('mode') === '2d';
+  window.__FORCE_2D = force2d;
+  /* 3D quality: ?quality=high|preview|low. Unset -> kitchen3d picks 'preview' on
+     desktop and 'low' on touch/mobile devices. */
+  if (params.get('quality')) window.__K3D_QUALITY = params.get('quality');
+
+  /* Load Three.js + addons when 3D mode is active */
+  if (!force2d) {
+    try {
+      const THREE = await import('three');
+      const [{ EffectComposer }, { RenderPass }, { UnrealBloomPass }, { BokehPass }, { OutputPass }, { GTAOPass }, { ShaderPass }] = await Promise.all([
+        import('three/addons/postprocessing/EffectComposer.js'),
+        import('three/addons/postprocessing/RenderPass.js'),
+        import('three/addons/postprocessing/UnrealBloomPass.js'),
+        import('three/addons/postprocessing/BokehPass.js'),
+        import('three/addons/postprocessing/OutputPass.js'),
+        import('three/addons/postprocessing/GTAOPass.js'),
+        import('three/addons/postprocessing/ShaderPass.js'),
+      ]);
+      window.THREE = THREE;
+      window.THREE_ADDONS = { EffectComposer, RenderPass, UnrealBloomPass, BokehPass, OutputPass, GTAOPass, ShaderPass };
+    } catch (e) {
+      console.warn('[studio] Three.js load failed, using 2D:', e);
+    }
+  }
+
+  /* Load assets/manifest.json so plated dish photos render in live studio too */
+  try {
+    const res = await fetch('assets/manifest.json');
+    if (res.ok) window.__ASSETS = await res.json();
+  } catch { /* optional */ }
+
   const FILES = [
     'engine/core.js',
     'engine/vo/' + SCENE + '.js',      // optional: absent before the first recording
     'engine/cast.js',
     'engine/props.js',
+    'engine/kitchen3d.js',
     'engine/kitchen.js',
     'engine/scenes/' + SCENE + '.js',
     'engine/main.js',
@@ -149,6 +191,11 @@
         fail(e.message);
         return;
       }
+    }
+    /* Wait briefly for manifest bitmaps before first render */
+    const t0 = Date.now();
+    while (!window.__assetsReady && Date.now() - t0 < 4000) {
+      await new Promise((r) => setTimeout(r, 30));
     }
     boot();
   }
@@ -234,6 +281,11 @@
     });
 
     setTime(0.6);
+
+    /* Release WebGL resources when the preview page is torn down (bfcache/unload) */
+    window.addEventListener('pagehide', () => {
+      if (window.E && window.E.K3D && window.E.K3D.dispose) window.E.K3D.dispose();
+    });
   }
 
   run();

@@ -182,6 +182,7 @@ node render.mjs --scene=cook001 --still=16.7 # a square cooking frame
 | `--out=<path>` | Output file. |
 | `--keep-frames` | Keep `out/frames/` afterwards. |
 | `--chrome=<path>` | Browser binary. |
+| `--quality=<q>` | 3D quality for cooking scenes: `high` (default: 2× SSAA + MSAA, 4K shadows, GTAO), `preview`, `low`. The studio takes `?quality=`; it defaults to `preview` on desktop and `low` on touch devices. |
 
 ---
 
