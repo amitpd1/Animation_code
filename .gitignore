@@ -5,3 +5,4 @@ __pycache__/
 temp_in.txt
 temp_out.wav
 *.onnx
+assets/audio/cooking_theme.wav

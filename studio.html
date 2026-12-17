@@ -133,7 +133,7 @@
   if (!force2d) {
     try {
       const THREE = await import('three');
-      const [{ EffectComposer }, { RenderPass }, { UnrealBloomPass }, { BokehPass }, { OutputPass }, { GTAOPass }, { ShaderPass }, { GLTFLoader }, SkeletonUtils] = await Promise.all([
+      const [{ EffectComposer }, { RenderPass }, { UnrealBloomPass }, { BokehPass }, { OutputPass }, { GTAOPass }, { ShaderPass }, { GLTFLoader }, { HDRLoader }, SkeletonUtils] = await Promise.all([
         import('three/addons/postprocessing/EffectComposer.js'),
         import('three/addons/postprocessing/RenderPass.js'),
         import('three/addons/postprocessing/UnrealBloomPass.js'),
@@ -142,15 +142,34 @@
         import('three/addons/postprocessing/GTAOPass.js'),
         import('three/addons/postprocessing/ShaderPass.js'),
         import('three/addons/loaders/GLTFLoader.js'),
+        import('three/addons/loaders/HDRLoader.js'),
         import('three/addons/utils/SkeletonUtils.js'),
       ]);
       window.THREE = THREE;
-      window.THREE_ADDONS = { EffectComposer, RenderPass, UnrealBloomPass, BokehPass, OutputPass, GTAOPass, ShaderPass, GLTFLoader, SkeletonUtils };
-      try {
-        window.__HAND_GLTF = await new GLTFLoader().loadAsync('/assets/hand_right.glb');
-      } catch (handErr) {
-        console.warn('[studio] hand_right.glb load skipped:', handErr);
-      }
+      window.THREE_ADDONS = { EffectComposer, RenderPass, UnrealBloomPass, BokehPass, OutputPass, GTAOPass, ShaderPass, GLTFLoader, HDRLoader, SkeletonUtils };
+      const pbrLoader = new THREE.TextureLoader();
+      const pbrSlots = ['terracotta', 'ceramic', 'cast_iron', 'brass', 'linen'];
+      window.__PBR_MAPS = {};
+      await Promise.all([
+        new GLTFLoader().loadAsync('/assets/hand_right.glb')
+          .then((g) => { window.__HAND_GLTF = g; })
+          .catch((handErr) => { console.warn('[studio] hand_right.glb load skipped:', handErr); }),
+        new HDRLoader().loadAsync('/assets/env/studio_small_03_1k.hdr')
+          .then((hdr) => { window.__STUDIO_HDRI = hdr; })
+          .catch((hdrErr) => { console.warn('[studio] studio HDRI load skipped:', hdrErr); }),
+        ...pbrSlots.map(async (slot) => {
+          try {
+            const [diff, normal, rough] = await Promise.all([
+              pbrLoader.loadAsync('/assets/pbr/' + slot + '/diff.jpg'),
+              pbrLoader.loadAsync('/assets/pbr/' + slot + '/nor_gl.jpg'),
+              pbrLoader.loadAsync('/assets/pbr/' + slot + '/rough.jpg'),
+            ]);
+            window.__PBR_MAPS[slot] = { diff, normal, rough };
+          } catch (pbrErr) {
+            console.warn('[studio] PBR pack load skipped (' + slot + '):', pbrErr);
+          }
+        }),
+      ]);
     } catch (e) {
       console.warn('[studio] Three.js load failed, using 2D:', e);
     }

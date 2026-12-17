@@ -172,6 +172,10 @@
   /** Broken dried red chilli segments for authentic South Indian tadka. */
   function drawRedChilliPieces(x, y, r, appear, swirl) {
     if (appear <= 0.01) return;
+    if (E.K3D && E.K3D.active) {
+      E.K3D.emitRedChillies(x, y, r, { n: 5, appear, swirl, spread: 1.0, seed: 3310 });
+      return;
+    }
     const c = E.ctx;
     c.save();
     for (let i = 0; i < 5; i++) {

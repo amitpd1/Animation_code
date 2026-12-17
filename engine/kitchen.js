@@ -1754,6 +1754,9 @@
     o = o || {};
     const level = o.level == null ? 1 : o.level;
     if (level <= 0.01) return;
+    if (E.K3D && E.K3D.active) {
+      E.K3D.hintFoodSurface({ wetness: 0.92, oilSheen: 0.45, meniscus: 0.85, brothSSS: 0.55 });
+    }
     const rr = r * level;
     const c = E.ctx;
     const col = o.fill || P.ghee;
@@ -1826,6 +1829,9 @@
     o = o || {};
     const appear = o.appear == null ? 1 : o.appear;
     if (appear <= 0.01) return;
+    if (E.K3D && E.K3D.active) {
+      E.K3D.hintFoodSurface({ grainRelief: 0.86, wetness: 0.34, swirl: o.swirl || 0 });
+    }
     const tur = E.clamp(o.turmeric || 0, 0, 1);
     const swirl = o.swirl || 0;
     const seed = o.seed == null ? 810 : o.seed;
@@ -1883,6 +1889,9 @@
     if (appear <= 0.01) return;
     const swirl = o.swirl || 0;
     const glossy = E.clamp(o.glossy || 0, 0, 1);
+    if (E.K3D && E.K3D.active) {
+      E.K3D.hintFoodSurface({ grainRelief: 0.82, wetness: 0.36 + glossy * 0.25, oilSheen: glossy * 0.55, swirl });
+    }
     const seed = o.seed == null ? 1250 : o.seed;
     const c = E.ctx;
     const rr = r * 0.86 * E.easeOut(appear);
@@ -1954,6 +1963,9 @@
   E.gheeDrizzle = function (x, y, r, k, o) {
     o = o || {};
     if (k <= 0.01) return;
+    if (E.K3D && E.K3D.active) {
+      E.K3D.hintFoodSurface({ oilSheen: 0.75 * k, wetness: 0.58, oilTint: '#f4c848' });
+    }
     const c = E.ctx;
     const seed = o.seed == null ? 1460 : o.seed;
     const nPatches = 14;
@@ -2442,6 +2454,20 @@
     }
   };
 
+  /** Lightweight 3D-forwarding botanical ingredient helpers for new & upgraded scenes. */
+  E.redChillies = function (x, y, r, o) {
+    if (E.K3D && E.K3D.active) E.K3D.emitRedChillies(x, y, r, o);
+  };
+  E.tomatoChunks = function (x, y, r, o) {
+    if (E.K3D && E.K3D.active) E.K3D.emitTomatoChunks(x, y, r, o);
+  };
+  E.peppercorns = function (x, y, r, o) {
+    if (E.K3D && E.K3D.active) E.K3D.emitPeppercorns(x, y, r, o);
+  };
+  E.cuminSeeds = function (x, y, r, o) {
+    if (E.K3D && E.K3D.active) E.K3D.emitCuminSeeds(x, y, r, o);
+  };
+
   /** powder — velvety fine spice dust (turmeric, chilli, garam masala). */
   E.powder = function (x, y, r, o) {
     o = o || {};
@@ -2561,7 +2587,11 @@
    * rings, and delicate perimeter foam pearls.
    */
   E.bubbles = function (x, y, r, t, o) {
-    if (E.K3D && E.K3D.active) E.K3D.onBubbles(x, y, r, t, o);
+    if (E.K3D && E.K3D.active) {
+      E.K3D.onBubbles(x, y, r, t, o);
+      const inten = o && o.intensity != null ? o.intensity : 1;
+      E.K3D.hintFoodSurface({ simmer: 0.65 * inten, wetness: 0.78, meniscus: 0.70 });
+    }
     o = o || {};
     const c = E.ctx;
     const n = o.n || 18;
@@ -2570,6 +2600,9 @@
     const seed = o.seed == null ? 950 : o.seed;
     const intensity = o.intensity == null ? 1 : o.intensity;
     if (intensity <= 0.02) return;
+    if (E.K3D && E.K3D.active) {
+      E.K3D.hintFoodSurface({ simmer: 0.70 * intensity, wetness: 0.74, meniscus: 0.65 });
+    }
 
     c.save();
     /* Soft simmering foam collar around outer water rim */
@@ -4492,6 +4525,9 @@
     const seed = o.seed == null ? 865 : o.seed;
     const intensity = o.intensity == null ? 1 : o.intensity;
     if (intensity <= 0.02) return;
+    if (E.K3D && E.K3D.active) {
+      E.K3D.hintFoodSurface({ simmer: 0.70 * intensity, wetness: 0.74, meniscus: 0.65 });
+    }
 
     c.save();
     for (let i = 0; i < n; i++) {

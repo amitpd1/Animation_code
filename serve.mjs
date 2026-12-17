@@ -18,6 +18,7 @@ const TYPES = {
   '.jpg': 'image/jpeg',
   '.svg': 'image/svg+xml',
   '.glb': 'model/gltf-binary',
+  '.hdr': 'application/octet-stream',
   '.mp4': 'video/mp4',
   '.woff2': 'font/woff2',
 };

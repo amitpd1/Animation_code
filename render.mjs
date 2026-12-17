@@ -120,7 +120,7 @@ function buildAssets() {
   for (const [key, rel] of Object.entries(map)) {
     const file = path.join(ROOT, rel);
     if (!fs.existsSync(file)) { console.warn(`asset missing: ${rel}`); continue; }
-    if (sceneSource && key !== 'param_logo' && !sceneSource.includes(key)) continue;
+    if (sceneSource && key !== 'param_logo' && !(isCookScene && key === 'table_wood_bg') && !sceneSource.includes(key)) continue;
     out[key] = '/' + String(rel).replace(/\\/g, '/').replace(/^\/+/, '');
   }
   return out;
@@ -161,7 +161,7 @@ function buildHtml() {
     if (!window.__FORCE_2D) {
       try {
         const THREE = await import('three');
-        const [{ EffectComposer }, { RenderPass }, { UnrealBloomPass }, { BokehPass }, { OutputPass }, { GTAOPass }, { ShaderPass }, { GLTFLoader }, SkeletonUtils] = await Promise.all([
+        const [{ EffectComposer }, { RenderPass }, { UnrealBloomPass }, { BokehPass }, { OutputPass }, { GTAOPass }, { ShaderPass }, { GLTFLoader }, { HDRLoader }, SkeletonUtils] = await Promise.all([
           import('three/addons/postprocessing/EffectComposer.js'),
           import('three/addons/postprocessing/RenderPass.js'),
           import('three/addons/postprocessing/UnrealBloomPass.js'),
@@ -170,15 +170,34 @@ function buildHtml() {
           import('three/addons/postprocessing/GTAOPass.js'),
           import('three/addons/postprocessing/ShaderPass.js'),
           import('three/addons/loaders/GLTFLoader.js'),
+          import('three/addons/loaders/HDRLoader.js'),
           import('three/addons/utils/SkeletonUtils.js'),
         ]);
         window.THREE = THREE;
-        window.THREE_ADDONS = { EffectComposer, RenderPass, UnrealBloomPass, BokehPass, OutputPass, GTAOPass, ShaderPass, GLTFLoader, SkeletonUtils };
-        try {
-          window.__HAND_GLTF = await new GLTFLoader().loadAsync('/assets/hand_right.glb');
-        } catch (handErr) {
-          console.warn('[three] hand_right.glb load skipped:', handErr);
-        }
+        window.THREE_ADDONS = { EffectComposer, RenderPass, UnrealBloomPass, BokehPass, OutputPass, GTAOPass, ShaderPass, GLTFLoader, HDRLoader, SkeletonUtils };
+        const pbrLoader = new THREE.TextureLoader();
+        const pbrSlots = ['terracotta', 'ceramic', 'cast_iron', 'brass', 'linen'];
+        window.__PBR_MAPS = {};
+        await Promise.all([
+          new GLTFLoader().loadAsync('/assets/hand_right.glb')
+            .then((g) => { window.__HAND_GLTF = g; })
+            .catch((handErr) => { console.warn('[three] hand_right.glb load skipped:', handErr); }),
+          new HDRLoader().loadAsync('/assets/env/studio_small_03_1k.hdr')
+            .then((hdr) => { window.__STUDIO_HDRI = hdr; })
+            .catch((hdrErr) => { console.warn('[three] studio HDRI load skipped:', hdrErr); }),
+          ...pbrSlots.map(async (slot) => {
+            try {
+              const [diff, normal, rough] = await Promise.all([
+                pbrLoader.loadAsync('/assets/pbr/' + slot + '/diff.jpg'),
+                pbrLoader.loadAsync('/assets/pbr/' + slot + '/nor_gl.jpg'),
+                pbrLoader.loadAsync('/assets/pbr/' + slot + '/rough.jpg'),
+              ]);
+              window.__PBR_MAPS[slot] = { diff, normal, rough };
+            } catch (pbrErr) {
+              console.warn('[three] PBR pack load skipped (' + slot + '):', pbrErr);
+            }
+          }),
+        ]);
       } catch (err) {
         console.warn('[three] load failed, falling back to 2D:', err);
       }
@@ -222,6 +241,7 @@ function startLocalServer(html) {
         : ext === '.webp' ? 'image/webp'
         : ext === '.svg' ? 'image/svg+xml'
         : ext === '.glb' ? 'model/gltf-binary'
+        : ext === '.hdr' ? 'application/octet-stream'
         : 'application/octet-stream';
       res.writeHead(200, { 'content-type': mime, 'cache-control': 'public, max-age=3600' });
       fs.createReadStream(file).pipe(res);
@@ -324,11 +344,26 @@ function resolveWritableOut(targetPath) {
   return targetPath;
 }
 
+function resolveMusicFile() {
+  if (args['no-music']) return null;
+  if (args.music && args.music !== true) {
+    const custom = path.resolve(ROOT, args.music);
+    return fs.existsSync(custom) ? custom : null;
+  }
+  if (!isCookScene) return null;
+  for (const rel of ['assets/audio/Carefree.mp3', 'assets/audio/Jalandhar.mp3', 'assets/audio/cooking_theme.wav']) {
+    const p = path.resolve(ROOT, rel);
+    if (fs.existsSync(p)) return p;
+  }
+  return null;
+}
+
 /**
  * Start an ffmpeg process that reads concatenated image frames directly from stdin,
  * eliminating disk round-trips and overlapping H.264 encode with rendering.
+ * Optionally muxes a background music track with smooth fade-in and fade-out.
  */
-function startFfmpegPipe(out, fpsIn, codec = 'mjpeg') {
+function startFfmpegPipe(out, fpsIn, codec = 'mjpeg', musicOpts = null) {
   fs.mkdirSync(path.dirname(out), { recursive: true });
   const ffArgs = [
     '-y',
@@ -336,13 +371,37 @@ function startFfmpegPipe(out, fpsIn, codec = 'mjpeg') {
     '-c:v', codec,
     '-framerate', String(fpsIn),
     '-i', 'pipe:0',
+  ];
+
+  const hasMusic = Boolean(musicOpts && musicOpts.file && fs.existsSync(musicOpts.file));
+  if (hasMusic) {
+    ffArgs.push('-stream_loop', '-1', '-i', musicOpts.file);
+  }
+
+  ffArgs.push(
     '-c:v', 'libx264',
     '-preset', 'medium',
     '-crf', '18',
     '-pix_fmt', 'yuv420p',
-    '-movflags', '+faststart',
-    out,
-  ];
+  );
+
+  if (hasMusic) {
+    const clipDur = Math.max(2.0, Number(musicOpts.duration || 27.0));
+    const fadeOutDur = Math.min(1.8, clipDur * 0.25);
+    const fadeOutStart = Math.max(0, clipDur - fadeOutDur).toFixed(2);
+    ffArgs.push(
+      '-map', '0:v:0',
+      '-map', '1:a:0',
+      '-af', `volume=0.88,afade=t=in:st=0:d=0.45,afade=t=out:st=${fadeOutStart}:d=${fadeOutDur.toFixed(2)}`,
+      '-c:a', 'aac',
+      '-b:a', '192k',
+      '-ar', '44100',
+      '-ac', '2',
+      '-shortest',
+    );
+  }
+
+  ffArgs.push('-movflags', '+faststart', out);
 
   const proc = spawn(ffmpegPath, ffArgs, { stdio: ['pipe', 'ignore', 'pipe'] });
   proc.stdin.on('error', () => {});
@@ -445,7 +504,10 @@ async function main() {
       const outFile = args.clip
         ? resolveWritableOut(path.resolve(ROOT, args.out && args.out !== true ? args.out : `out/${scene}.mp4`))
         : null;
-      const ff = outFile ? startFfmpegPipe(outFile, fps, pipeCodec) : null;
+      const musicFile = outFile ? resolveMusicFile() : null;
+      const clipDur = Math.max(0.1, to - from);
+      if (musicFile) console.log(`music  <- ${path.relative(ROOT, musicFile)}`);
+      const ff = outFile ? startFfmpegPipe(outFile, fps, pipeCodec, musicFile ? { file: musicFile, duration: clipDur } : null) : null;
 
       const started = Date.now();
       let nextFrame = 0;

@@ -198,125 +198,206 @@
     return finishTex(new THREE.CanvasTexture(out), { repeat });
   }
 
-  /** Rich walnut butcher-block countertop (diffuse + bump + roughness). */
+  /** Derive diffuse + photo-driven micro-normal + matte roughness maps from the DSLR rustic wood photo. */
+  function buildPhotoWoodTextures(img) {
+    const W = 1024, H = 1024;
+    const diffC = makeCanvas(W, H);
+    const d = diffC.getContext('2d', { willReadFrequently: true });
+    d.drawImage(img, 0, 0, W, H);
+
+    const src = d.getImageData(0, 0, W, H).data;
+    const bumpC = makeCanvas(W, H);
+    const bg = bumpC.getContext('2d');
+    const bImg = bg.createImageData(W, H);
+    const bd = bImg.data;
+
+    const roughC = makeCanvas(W, H);
+    const rg = roughC.getContext('2d');
+    const rImg = rg.createImageData(W, H);
+    const rd = rImg.data;
+
+    for (let i = 0; i < src.length; i += 4) {
+      const lum = src[i] * 0.299 + src[i + 1] * 0.587 + src[i + 2] * 0.114;
+      /* Boost grain contrast slightly for tactile normal map */
+      const h = Math.max(0, Math.min(255, Math.round((lum - 85) * 1.65 + 128)));
+      bd[i] = bd[i + 1] = bd[i + 2] = h;
+      bd[i + 3] = 255;
+      /* Weathered matte rustic wood: rougher in dark pores (244), subtly satiny on raised grain (212) */
+      const rv = Math.max(206, Math.min(248, Math.round(244 - (lum / 255) * 32)));
+      rd[i] = rd[i + 1] = rd[i + 2] = rv;
+      rd[i + 3] = 255;
+    }
+    bg.putImageData(bImg, 0, 0);
+    rg.putImageData(rImg, 0, 0);
+
+    const diff = finishTex(new THREE.CanvasTexture(diffC), { srgb: true });
+    const rough = finishTex(new THREE.CanvasTexture(roughC));
+    const normal = heightToNormal(bumpC, 0.85);
+    diff.wrapS = diff.wrapT = THREE.ClampToEdgeWrapping;
+    rough.wrapS = rough.wrapT = THREE.ClampToEdgeWrapping;
+    normal.wrapS = normal.wrapT = THREE.ClampToEdgeWrapping;
+    return { diff, rough, normal, isPhoto: true };
+  }
+
+  /** Artisanal wide-slab aged teak & walnut editorial kitchen table (uses DSLR photo when available). */
   function createWoodTextures() {
+    const photoImg = window.E && window.E.IMG && window.E.IMG.table_wood_bg;
+    if (photoImg && photoImg.complete && photoImg.naturalWidth > 0) {
+      return buildPhotoWoodTextures(photoImg);
+    }
     const W = 1024, H = 1024;
     const { c: diffC, g: d } = makeHiCanvas(W, H, 4096);
     const { c: bumpC, g: b } = makeHiCanvas(W, H, 4096);
     const { c: roughC, g: r } = makeHiCanvas(W, H, 4096);
 
-    const planks = 7;
+    /* 4 wide handcrafted farmhouse boards (no harsh vertical butt-joints, no tiling) */
+    const planks = 4;
     const ph = H / planks;
 
-    d.fillStyle = '#5E3B23';
+    d.fillStyle = '#5B3E28';
     d.fillRect(0, 0, W, H);
-    b.fillStyle = '#888888';
+    b.fillStyle = '#848484';
     b.fillRect(0, 0, W, H);
-    r.fillStyle = '#B0B0B0';
+    r.fillStyle = '#B8B8B8';
     r.fillRect(0, 0, W, H);
 
-    const tones = ['#734A2D', '#623D24', '#7C5133', '#59361F', '#6C4529', '#774D30', '#5E3A22'];
+    const boardPalettes = [
+      ['#6E4C32', '#64442C', '#563923'],
+      ['#63432B', '#5A3C25', '#4E331F'],
+      ['#735035', '#68472E', '#593B25'],
+      ['#5E3F28', '#563923', '#4B301D'],
+    ];
 
     for (let i = 0; i < planks; i++) {
       const y0 = i * ph;
-      const base = tones[i % tones.length];
-      const g = d.createLinearGradient(0, y0, 0, y0 + ph);
-      g.addColorStop(0, base);
-      g.addColorStop(0.5, i % 2 ? '#6E462B' : '#653F25');
-      g.addColorStop(1, '#52321C');
-      d.fillStyle = g;
+      const pal = boardPalettes[i % boardPalettes.length];
+
+      /* Smooth board base with subtle organic longitudinal tonal shift */
+      const vg = d.createLinearGradient(0, y0, 0, y0 + ph);
+      vg.addColorStop(0, pal[0]);
+      vg.addColorStop(0.48, pal[1]);
+      vg.addColorStop(1, pal[2]);
+      d.fillStyle = vg;
       d.fillRect(0, y0, W, ph);
 
-      /* Horizontal wood grain fibers */
-      for (let f = 0; f < 56; f++) {
-        const fy = y0 + hash(i * 97 + f * 3.1) * ph;
-        const dark = hash(i * 41 + f * 7.3) > 0.44;
-        const amp = 2 + hash(i * 19 + f * 5.7) * 5;
-        const freq = 0.004 + hash(i * 11 + f) * 0.008;
-        const phase = hash(i * 29 + f * 2.3) * TAU;
-        const lw = 0.9 + hash(i * 53 + f) * 2.6;
+      /* Broad natural sapwood / heartwood warmth variation along board length */
+      const hg = d.createLinearGradient(0, y0, W, y0);
+      const shift = hash(i * 37 + 11);
+      hg.addColorStop(0, shift > 0.5 ? 'rgba(155,112,72,0.12)' : 'rgba(32,18,8,0.12)');
+      hg.addColorStop(0.42, 'rgba(130,90,54,0.06)');
+      hg.addColorStop(0.75, shift > 0.5 ? 'rgba(36,20,9,0.14)' : 'rgba(150,108,68,0.10)');
+      hg.addColorStop(1, 'rgba(40,22,10,0.08)');
+      d.fillStyle = hg;
+      d.fillRect(0, y0, W, ph);
 
+      /* Optional organic wood knot center so grain warps naturally around it */
+      const hasKnot = hash(i * 131 + 7) > 0.42;
+      const kx = 160 + hash(i * 71 + 3) * (W - 320);
+      const ky = y0 + ph * (0.28 + hash(i * 83 + 5) * 0.44);
+      const kr = 14 + hash(i * 61 + 2) * 14;
+
+      /* Flowing organic cathedral wood grain fibers (clipped to this board) */
+      d.save(); b.save(); r.save();
+      d.beginPath(); d.rect(0, y0, W, ph); d.clip();
+      b.beginPath(); b.rect(0, y0, W, ph); b.clip();
+      r.beginPath(); r.rect(0, y0, W, ph); r.clip();
+
+      const catCenter = y0 + ph * (0.25 + hash(i * 59 + 1) * 0.50);
+      for (let f = 0; f < 92; f++) {
+        const frac = f / 92;
+        const fy = y0 + frac * ph + (hash(i * 97 + f * 3.1) - 0.5) * 6;
+        const dark = hash(i * 41 + f * 7.3) > 0.40;
+        const amp1 = 3 + hash(i * 19 + f * 5.7) * 9;
+        const amp2 = 1.5 + hash(i * 23 + f * 4.1) * 4;
+        const freq1 = 0.0022 + hash(i * 11 + f) * 0.0038;
+        const freq2 = 0.0075 + hash(i * 13 + f) * 0.005;
+        const ph1 = hash(i * 29 + f * 2.3) * TAU;
+        const ph2 = hash(i * 31 + f * 1.9) * TAU;
+        const lw = 0.8 + hash(i * 53 + f) * 2.8;
+
+        const alphaD = dark
+          ? (0.06 + hash(f * 13 + i) * 0.14)
+          : (0.05 + hash(f * 17 + i) * 0.09);
         d.strokeStyle = dark
-          ? `rgba(38,20,9,${0.14 + hash(f * 13) * 0.16})`
-          : `rgba(176,122,74,${0.08 + hash(f * 17) * 0.10})`;
+          ? `rgba(34,19,9,${alphaD.toFixed(3)})`
+          : `rgba(176,130,86,${alphaD.toFixed(3)})`;
+        b.strokeStyle = dark ? 'rgba(66,66,66,0.28)' : 'rgba(176,176,176,0.18)';
+        r.strokeStyle = dark ? 'rgba(218,218,218,0.22)' : 'rgba(148,148,148,0.18)';
         d.lineWidth = lw;
-        d.beginPath();
-        for (let x = 0; x <= W; x += 24) {
-          const yy = fy + Math.sin(x * freq + phase) * amp;
-          if (x === 0) d.moveTo(x, yy); else d.lineTo(x, yy);
-        }
-        d.stroke();
-
-        b.strokeStyle = dark ? 'rgba(60,60,60,0.34)' : 'rgba(185,185,185,0.22)';
-        b.lineWidth = lw;
-        b.beginPath();
-        for (let x = 0; x <= W; x += 24) {
-          const yy = fy + Math.sin(x * freq + phase) * amp;
-          if (x === 0) b.moveTo(x, yy); else b.lineTo(x, yy);
-        }
-        b.stroke();
-
-        r.strokeStyle = dark ? 'rgba(215,215,215,0.25)' : 'rgba(130,130,130,0.22)';
+        b.lineWidth = lw * 0.9;
         r.lineWidth = lw;
-        r.beginPath();
-        for (let x = 0; x <= W; x += 24) {
-          const yy = fy + Math.sin(x * freq + phase) * amp;
-          if (x === 0) r.moveTo(x, yy); else r.lineTo(x, yy);
+
+        d.beginPath(); b.beginPath(); r.beginPath();
+        for (let x = 0; x <= W; x += 20) {
+          let yy = fy
+            + Math.sin(x * freq1 + ph1) * amp1
+            + Math.sin(x * freq2 + ph2) * amp2;
+          /* Gentle cathedral arch deflection */
+          const catDist = (yy - catCenter) / ph;
+          yy += Math.sin(x * 0.003 + i * 1.7) * (1 - Math.min(1, Math.abs(catDist))) * 8;
+          /* Organic grain deflection around knot */
+          if (hasKnot) {
+            const dxk = (x - kx) / (kr * 3.8);
+            const dyk = (yy - ky) / (kr * 1.15);
+            const d2 = dxk * dxk + dyk * dyk;
+            if (d2 < 3.6) {
+              const push = Math.exp(-d2 * 1.15) * kr * 0.85;
+              yy += (yy >= ky ? 1 : -1) * push;
+            }
+          }
+          if (x === 0) {
+            d.moveTo(x, yy); b.moveTo(x, yy); r.moveTo(x, yy);
+          } else {
+            d.lineTo(x, yy); b.lineTo(x, yy); r.lineTo(x, yy);
+          }
         }
-        r.stroke();
+        d.stroke(); b.stroke(); r.stroke();
       }
 
-      /* Subtle natural elongated wood knot */
-      if (hash(i * 131 + 5) > 0.52) {
-        const kx = 140 + hash(i * 71) * (W - 280);
-        const ky = y0 + ph * (0.30 + hash(i * 83) * 0.40);
-        const kr = 10 + hash(i * 61) * 10;
-        const kg = d.createRadialGradient(kx, ky, 1, kx, ky, kr * 2.0);
-        kg.addColorStop(0, 'rgba(42,22,10,0.22)');
-        kg.addColorStop(0.55, 'rgba(54,28,14,0.10)');
-        kg.addColorStop(1, 'rgba(54,28,14,0)');
+      /* Subtle organic wood knot with soft concentric ring halo */
+      if (hasKnot) {
+        const kg = d.createRadialGradient(kx, ky, 1, kx, ky, kr * 2.2);
+        kg.addColorStop(0, 'rgba(34,18,8,0.34)');
+        kg.addColorStop(0.45, 'rgba(48,27,13,0.16)');
+        kg.addColorStop(1, 'rgba(48,27,13,0)');
         d.fillStyle = kg;
         d.beginPath();
-        d.ellipse(kx, ky, kr * 3.2, kr * 0.62, 0, 0, TAU);
+        d.ellipse(kx, ky, kr * 2.6, kr * 0.65, 0.04, 0, TAU);
         d.fill();
       }
 
-      /* Beveled plank seam groove */
-      d.fillStyle = 'rgba(24,12,5,0.62)';
-      d.fillRect(0, y0, W, 3.2);
-      d.fillStyle = 'rgba(195,142,92,0.16)';
-      d.fillRect(0, y0 + 3.2, W, 2.0);
+      d.restore(); b.restore(); r.restore();
 
-      b.fillStyle = '#181818';
-      b.fillRect(0, y0, W, 4);
-      b.fillStyle = '#B8B8B8';
-      b.fillRect(0, y0 + 4, W, 2);
+      /* Delicate hand-planed hairline board seam (soft shadow + warm chamfer highlight) */
+      if (i > 0) {
+        d.fillStyle = 'rgba(26,14,6,0.38)';
+        d.fillRect(0, y0 - 0.8, W, 1.8);
+        d.fillStyle = 'rgba(195,152,108,0.10)';
+        d.fillRect(0, y0 + 1.0, W, 1.4);
 
-      r.fillStyle = '#F0F0F0';
-      r.fillRect(0, y0, W, 4);
+        b.fillStyle = '#383838';
+        b.fillRect(0, y0 - 0.8, W, 2.0);
+        b.fillStyle = '#A8A8A8';
+        b.fillRect(0, y0 + 1.2, W, 1.4);
 
-      /* Vertical staggered butt-joint */
-      const jx = Math.floor(((i * 317 + 190) % (W - 180)) + 90);
-      d.fillStyle = 'rgba(24,12,5,0.50)';
-      d.fillRect(jx, y0, 2.4, ph);
-      b.fillStyle = '#202020';
-      b.fillRect(jx, y0, 3, ph);
+        r.fillStyle = '#E0E0E0';
+        r.fillRect(0, y0 - 0.8, W, 2.2);
+      }
     }
 
-    /* HD micro-detail: short open-pore streaks batched into 2 paths (dark/light)
-       instead of 12,000 individual stroke() calls for fast startup. */
+    /* Fine hand-rubbed teak open-pore streaks & patina flecks (batched into 2 paths) */
     for (const isDark of [true, false]) {
-      d.strokeStyle = isDark ? 'rgba(30,15,6,0.08)' : 'rgba(190,140,90,0.04)';
-      b.strokeStyle = isDark ? 'rgba(70,70,70,0.30)' : 'rgba(170,170,170,0.12)';
-      d.lineWidth = b.lineWidth = 0.55;
+      d.strokeStyle = isDark ? 'rgba(28,15,6,0.09)' : 'rgba(198,154,108,0.05)';
+      b.strokeStyle = isDark ? 'rgba(68,68,68,0.28)' : 'rgba(174,174,174,0.12)';
+      d.lineWidth = b.lineWidth = 0.6;
       d.beginPath();
       b.beginPath();
-      for (let i = 0; i < 6000; i++) {
-        if ((hash(i * 5.3) > 0.35) !== isDark) continue;
+      for (let i = 0; i < 6500; i++) {
+        if ((hash(i * 5.3) > 0.36) !== isDark) continue;
         const px = hash(i * 1.31 + 7) * W;
         const py = hash(i * 2.17 + 3) * H;
-        const len = 6 + hash(i * 3.7) * 22;
-        const dy = (hash(i * 9.1) - 0.5) * 0.8;
+        const len = 8 + hash(i * 3.7) * 28;
+        const dy = (hash(i * 9.1) - 0.5) * 1.1;
         d.moveTo(px, py);
         d.lineTo(px + len, py + dy);
         b.moveTo(px, py);
@@ -326,7 +407,22 @@
       b.stroke();
     }
 
-    const rep = [1.5, 1.5];
+    /* Soft matte tonal clouding across the slab (natural aged wood oil patina) */
+    for (let k = 0; k < 14; k++) {
+      const cx = hash(k * 41.3 + 5) * W;
+      const cy = hash(k * 29.7 + 9) * H;
+      const rad = 160 + hash(k * 17.1) * 240;
+      const warm = k % 2 === 0;
+      const pg = d.createRadialGradient(cx, cy, 10, cx, cy, rad);
+      pg.addColorStop(0, warm ? 'rgba(156,112,70,0.06)' : 'rgba(30,16,7,0.07)');
+      pg.addColorStop(1, 'rgba(0,0,0,0)');
+      d.fillStyle = pg;
+      d.beginPath();
+      d.arc(cx, cy, rad, 0, TAU);
+      d.fill();
+    }
+
+    const rep = [1.0, 1.0];
     const diff = finishTex(new THREE.CanvasTexture(diffC), { srgb: true, repeat: rep });
     const rough = finishTex(new THREE.CanvasTexture(roughC), { repeat: rep });
     const normal = heightToNormal(bumpC, 1.6, rep);
@@ -334,8 +430,55 @@
     return { diff, rough, normal };
   }
 
-  /** Seasoned cast-iron micro-pitted normal map (batched by grey bucket). */
+  /** Configure a preloaded CC0 scanned PBR pack (diff + nor_gl + rough) with anisotropic tiling. */
+  function getPbrPack(name, repeat) {
+    const raw = window.__PBR_MAPS && window.__PBR_MAPS[name];
+    if (!raw || !raw.diff || !raw.normal || !raw.rough) return null;
+    const diff = finishTex(raw.diff.clone(), { srgb: true, repeat });
+    const normal = finishTex(raw.normal.clone(), { repeat });
+    const rough = finishTex(raw.rough.clone(), { repeat });
+    diff.needsUpdate = true;
+    normal.needsUpdate = true;
+    rough.needsUpdate = true;
+    return { diff, normal, rough, isScanned: true };
+  }
+
+  /**
+   * Subtle, deterministic hand-thrown artisan warp for LatheGeometry vessels.
+   * Uses integer angular harmonics (2, 3, 5 * theta) so the theta = +/-PI seam
+   * stays 100% watertight, weighted by height so the base sits flat on the table.
+   */
+  function addOrganicWarp(geo, ampR, ampY, seed) {
+    const pos = geo.attributes.position;
+    const s1 = seed || 1.0;
+    for (let i = 0; i < pos.count; i++) {
+      let x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+      const r = Math.hypot(x, z);
+      if (r < 0.02) continue;
+      const w = clamp((y - 0.06) / 0.36, 0, 1);
+      if (w <= 0) continue;
+      const th = Math.atan2(z, x);
+      const hR = Math.sin(2 * th + s1 * 1.7) * 0.50
+               + Math.cos(3 * th - s1 * 2.3) * 0.32
+               + Math.sin(5 * th + s1 * 0.9) * 0.18;
+      const hY = Math.cos(2 * th - s1 * 1.1) * 0.55
+               + Math.sin(3 * th + s1 * 2.9) * 0.45;
+      const scaleR = 1 + (hR * ampR * w) / r;
+      x *= scaleR;
+      z *= scaleR;
+      y += hY * ampY * w;
+      pos.setXYZ(i, x, y, z);
+    }
+    geo.computeVertexNormals();
+    return geo;
+  }
+
+  /** Seasoned cast-iron micro-pitted normal + roughness maps (uses CC0 scan when available). */
   function createCastIronTexture() {
+    const scanned = getPbrPack('cast_iron', [3, 2]);
+    if (scanned) {
+      return { userData: { normal: scanned.normal, rough: scanned.rough, diff: scanned.diff, isScanned: true } };
+    }
     const W = 512, H = 512;
     const { c, g } = makeHiCanvas(W, H, 2048);
     g.fillStyle = '#808080';
@@ -357,8 +500,9 @@
     return { userData: { normal: heightToNormal(c, 1.1, [4, 2]) } };
   }
 
-  /** Hammered Indian brass dimple normal + roughness maps. */
+  /** Hammered Indian brass dimple normal + roughness maps (blends CC0 metal roughness when available). */
   function createHammeredBrassTexture() {
+    const scanned = getPbrPack('brass', [2.5, 1.5]);
     const W = 512, H = 512;
     const { c, g } = makeHiCanvas(W, H, 2048);
     g.fillStyle = '#A8A8A8';
@@ -397,12 +541,14 @@
       }
       rg.stroke();
     }
-    const rough = finishTex(new THREE.CanvasTexture(rc), { repeat: [3, 1.5] });
-    return { userData: { normal, rough } };
+    const rough = scanned ? scanned.rough : finishTex(new THREE.CanvasTexture(rc), { repeat: [3, 1.5] });
+    return { userData: { normal, rough, scannedNormal: scanned ? scanned.normal : normal, isScanned: Boolean(scanned) } };
   }
 
-  /** Wheel-thrown porous terracotta clay normal + diffuse textures. */
+  /** Wheel-thrown porous terracotta clay diffuse + normal + roughness textures (CC0 scan preferred). */
   function createTerracottaTextures() {
+    const scanned = getPbrPack('terracotta', [3, 1.5]);
+    if (scanned) return scanned;
     const W = 512, H = 512;
     const { c: diffC, g: d } = makeHiCanvas(W, H, 2048);
     const { c: bumpC, g: b } = makeHiCanvas(W, H, 2048);
@@ -453,15 +599,16 @@
     return { diff, normal };
   }
 
-  /** Artisanal warm speckled stoneware ceramic plate texture. */
+  /** Artisanal warm speckled stoneware ceramic texture bundle (CC0 stoneware normal/roughness + speckles). */
   function createCeramicTexture() {
+    const scanned = getPbrPack('ceramic', [2.5, 2.5]);
     const W = 512, H = 512;
     const { c, g } = makeHiCanvas(W, H, 2048);
-    g.fillStyle = '#F6F1E7';
+    g.fillStyle = '#F4EFE6';
     g.fillRect(0, 0, W, H);
     /* Subtle hand-glazed concentric warmth batched into 2 fills */
     for (const warm of [true, false]) {
-      g.fillStyle = warm ? 'rgba(130,104,78,0.13)' : 'rgba(92,70,50,0.18)';
+      g.fillStyle = warm ? 'rgba(130,104,78,0.12)' : 'rgba(92,70,50,0.17)';
       g.beginPath();
       for (let i = 0; i < 1600; i++) {
         if ((hash(i * 3.1) > 0.3) !== warm) continue;
@@ -473,55 +620,141 @@
       }
       g.fill();
     }
-    return finishTex(new THREE.CanvasTexture(c), { srgb: true, repeat: [1, 1] });
+    const diff = finishTex(new THREE.CanvasTexture(c), { srgb: true, repeat: [1, 1] });
+    return {
+      diff,
+      normal: scanned ? scanned.normal : null,
+      rough: scanned ? scanned.rough : null,
+      isScanned: Boolean(scanned),
+    };
   }
 
-  /** Woven dark sage linen kitchen towel texture. */
+  /** Natural slub-woven weathered olive-sage linen kitchen napkin texture (CC0 rough_linen scan preferred). */
   function createLinenTextures() {
+    const scanned = getPbrPack('linen', [3.2, 3.8]);
+    if (scanned && scanned.diff.image) {
+      /* Preserve authentic scanned flax slub luminance while re-dyeing cleanly to hero olive-sage (#425039) */
+      const img = scanned.diff.image;
+      const W = 512, H = 512;
+      const c = makeCanvas(W, H);
+      const g = c.getContext('2d', { willReadFrequently: true });
+      g.drawImage(img, 0, 0, W, H);
+      const id = g.getImageData(0, 0, W, H);
+      const d = id.data;
+      for (let i = 0; i < d.length; i += 4) {
+        const lum = (d[i] * 0.299 + d[i + 1] * 0.587 + d[i + 2] * 0.114) / 255;
+        /* Contrast-stretched flax thread variation centered around deep hero olive-sage */
+        const k = clamp(0.68 + (lum - 0.62) * 2.1, 0.35, 1.32);
+        d[i]     = Math.min(255, Math.round(44 * k));
+        d[i + 1] = Math.min(255, Math.round(56 * k));
+        d[i + 2] = Math.min(255, Math.round(38 * k));
+      }
+      g.putImageData(id, 0, 0);
+      const diff = finishTex(new THREE.CanvasTexture(c), { srgb: true, repeat: [5.5, 6.5] });
+      scanned.normal.repeat.set(5.5, 6.5);
+      scanned.rough.repeat.set(5.5, 6.5);
+      return { diff, normal: scanned.normal, rough: scanned.rough, isScanned: true };
+    }
     const W = 256, H = 256;
     const { c: diffC, g: d } = makeHiCanvas(W, H, 1024);
     const { c: bumpC, g: b } = makeHiCanvas(W, H, 1024);
-    d.fillStyle = '#2B4C3B';
+    d.fillStyle = '#3F4B38';
     d.fillRect(0, 0, W, H);
     b.fillStyle = '#808080';
     b.fillRect(0, 0, W, H);
-    for (let x = 0; x < W; x += 6) {
-      d.fillStyle = x % 24 === 0 ? 'rgba(244,236,218,0.22)' : 'rgba(255,255,255,0.05)';
-      d.fillRect(x, 0, 2, H);
-      b.fillStyle = '#B8B8B8';
-      b.fillRect(x, 0, 2, H);
+
+    /* Organic weathered flax warp & weft slub threads */
+    for (let x = 0; x < W; x += 3) {
+      const slub = hash(x * 7.3 + 2);
+      const bright = slub > 0.50;
+      d.fillStyle = bright
+        ? `rgba(148,158,136,${0.05 + (slub - 0.5) * 0.14})`
+        : `rgba(22,28,19,${0.06 + slub * 0.13})`;
+      d.fillRect(x, 0, 1.4 + (slub > 0.82 ? 0.8 : 0), H);
+      b.fillStyle = bright ? '#9E9E9E' : '#6A6A6A';
+      b.fillRect(x, 0, 1.5, H);
     }
-    for (let y = 0; y < H; y += 6) {
-      d.fillStyle = y % 24 === 0 ? 'rgba(244,236,218,0.22)' : 'rgba(0,0,0,0.08)';
-      d.fillRect(0, y, W, 2);
-      b.fillStyle = '#585858';
-      b.fillRect(0, y, W, 2);
+    for (let y = 0; y < H; y += 3) {
+      const slub = hash(y * 11.7 + 9);
+      const bright = slub > 0.52;
+      d.fillStyle = bright
+        ? `rgba(150,160,138,${0.04 + (slub - 0.5) * 0.13})`
+        : `rgba(20,26,18,${0.07 + slub * 0.13})`;
+      d.fillRect(0, y, W, 1.4 + (slub > 0.84 ? 0.8 : 0));
+      b.fillStyle = bright ? '#A4A4A4' : '#646464';
+      b.fillRect(0, y, W, 1.5);
     }
-    const diff = finishTex(new THREE.CanvasTexture(diffC), { srgb: true, repeat: [3, 4] });
-    const normal = heightToNormal(bumpC, 0.6, [3, 4]);
+    const diff = finishTex(new THREE.CanvasTexture(diffC), { srgb: true, repeat: [3.5, 4.5] });
+    const normal = heightToNormal(bumpC, 0.55, [3.5, 4.5]);
     return { diff, normal };
   }
 
-  /** Soft volumetric cloud sprite texture for 3D rising steam. */
-  function createSteamSpriteTexture() {
+  /**
+   * 4 distinct photographic wispy curl-noise steam plume textures (deterministic domain-warped fBM):
+   * delicate curling vapor ribbons with soft feathered edges (zero milky circular fog blobs).
+   */
+  function createWispySteamTextures() {
     const W = 256, H = 256;
-    const c = makeCanvas(W, H), g = c.getContext('2d');
-    for (let i = 0; i < 7; i++) {
-      const cx = W * (0.36 + hash(i * 7.1 + 2) * 0.28);
-      const cy = H * (0.36 + hash(i * 11.3 + 5) * 0.28);
-      const rad = W * (0.22 + hash(i * 3.9) * 0.22);
-      const rg = g.createRadialGradient(cx, cy, 0, cx, cy, rad);
-      rg.addColorStop(0, 'rgba(255,252,246,0.28)');
-      rg.addColorStop(0.52, 'rgba(255,248,238,0.12)');
-      rg.addColorStop(1, 'rgba(255,248,238,0)');
-      g.fillStyle = rg;
-      g.beginPath();
-      g.arc(cx, cy, rad, 0, TAU);
-      g.fill();
+    const hash2 = (ix, iy, s) => {
+      const n = Math.sin(ix * 127.1 + iy * 311.7 + s * 74.7) * 43758.5453123;
+      return n - Math.floor(n);
+    };
+    const vnoise = (x, y, s) => {
+      const ix = Math.floor(x), iy = Math.floor(y);
+      const fx = x - ix, fy = y - iy;
+      const ux = fx * fx * (3 - 2 * fx), uy = fy * fy * (3 - 2 * fy);
+      const a = hash2(ix, iy, s), b = hash2(ix + 1, iy, s);
+      const c = hash2(ix, iy + 1, s), d = hash2(ix + 1, iy + 1, s);
+      return lerp(lerp(a, b, ux), lerp(c, d, ux), uy);
+    };
+    const fbm = (x, y, s) =>
+      0.55 * vnoise(x, y, s) +
+      0.30 * vnoise(x * 2.07 + 5.2, y * 2.07 - 3.1, s + 11) +
+      0.15 * vnoise(x * 4.19 - 2.4, y * 4.19 + 7.3, s + 23);
+
+    const out = [];
+    for (let vIdx = 0; vIdx < 4; vIdx++) {
+      const seed = 17.3 + vIdx * 31.7;
+      const c = makeCanvas(W, H), g = c.getContext('2d');
+      const img = g.createImageData(W, H);
+      const dst = img.data;
+      for (let py = 0; py < H; py++) {
+        const ny = (py / (H - 1)) * 2 - 1; // -1 (top) .. +1 (bottom)
+        /* Vertical plume envelope: gentle rise from bottom, feathery wisps dissipating at top */
+        const vEnv = Math.pow(clamp(1 - ny * ny, 0, 1), 1.35);
+        for (let px = 0; px < W; px++) {
+          const nx = (px / (W - 1)) * 2 - 1;
+          /* Slight sinuous S-curve spine per plume variation */
+          const spineX = Math.sin(ny * 2.4 + vIdx * 1.65) * 0.22;
+          const dx = (nx - spineX) * (1.28 - ny * 0.22);
+          const r2 = dx * dx + ny * ny * 0.85;
+          if (r2 >= 1.0) continue;
+          const radEnv = Math.pow(1 - r2, 1.85) * vEnv;
+
+          /* Curl-like domain-warped vertical filament field */
+          const sx = (nx + 1) * 2.4;
+          const sy = (ny + 1) * 1.6;
+          const wx = (fbm(sx, sy, seed) - 0.5) * 1.45;
+          const wy = (fbm(sx + 4.3, sy - 2.9, seed + 5) - 0.5) * 1.15;
+          const f = fbm(sx * 1.55 + wx, sy * 1.10 + wy, seed + 19);
+          /* Ridged wispy vapor tendrils rather than uniform solid cloud */
+          const tendril = 1.0 - Math.abs(f * 2.0 - 1.0);
+          const wisp = Math.pow(clamp(tendril * 1.12 - 0.14, 0, 1), 1.45);
+          const alpha = clamp(wisp * radEnv * 0.88, 0, 1);
+
+          const o = (py * W + px) * 4;
+          dst[o] = 255;
+          dst[o + 1] = 252;
+          dst[o + 2] = 246;
+          dst[o + 3] = Math.round(alpha * 255);
+        }
+      }
+      g.putImageData(img, 0, 0);
+      const tex = new THREE.CanvasTexture(c);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      out.push(tex);
     }
-    const tex = new THREE.CanvasTexture(c);
-    tex.colorSpace = THREE.SRGBColorSpace;
-    return tex;
+    return out;
   }
 
   /** Soft radial glow texture for gas flames & warm ambient fire glow. */
@@ -591,6 +824,9 @@
   /** Sculpted LatheGeometry matte-satin white ceramic kadhai with stoneware rim & molded loop handles. */
   function buildKadhai(ceramicTex) {
     const g = new THREE.Group();
+    const cerDiff = ceramicTex && ceramicTex.diff ? ceramicTex.diff : ceramicTex;
+    const cerNorm = ceramicTex && ceramicTex.normal ? ceramicTex.normal : null;
+    const cerRough = ceramicTex && ceramicTex.rough ? ceramicTex.rough : null;
 
     /* Outer + inner profile in normalized radius r = 1.0 (scaled to actual R at runtime) */
     const pts = [
@@ -608,16 +844,19 @@
       new THREE.Vector2(0.40, 0.05),
       new THREE.Vector2(0.00, 0.045),
     ];
-    const bodyGeo = new THREE.LatheGeometry(smoothProfile(pts, 180), 128);
+    const bodyGeo = addOrganicWarp(new THREE.LatheGeometry(smoothProfile(pts, 180), 128), 0.004, 0.003, 2.7);
     /* Satin-matte artisanal white ceramic cookware (soft glaze, zero harsh mirror glare) */
     const bodyMat = new THREE.MeshPhysicalMaterial({
-      map: ceramicTex,
+      map: cerDiff,
+      normalMap: cerNorm,
+      normalScale: new THREE.Vector2(0.28, 0.28),
+      roughnessMap: cerRough,
       color: 0xf4f0e8,
       metalness: 0.0,
-      roughness: 0.56,
-      clearcoat: 0.14,
-      clearcoatRoughness: 0.42,
-      specularIntensity: 0.28,
+      roughness: cerRough ? 0.62 : 0.56,
+      clearcoat: 0.20,
+      clearcoatRoughness: 0.36,
+      specularIntensity: 0.26,
     });
     const body = new THREE.Mesh(bodyGeo, bodyMat);
     body.castShadow = true;
@@ -629,8 +868,11 @@
     rimGeo.rotateX(Math.PI / 2);
     const rimMat = new THREE.MeshStandardMaterial({
       color: 0xcabca9,
+      normalMap: cerNorm,
+      normalScale: new THREE.Vector2(0.42, 0.42),
+      roughnessMap: cerRough,
       metalness: 0.0,
-      roughness: 0.78,
+      roughness: 0.84,
     });
     const rim = new THREE.Mesh(rimGeo, rimMat);
     rim.position.y = 0.448;
@@ -639,12 +881,15 @@
 
     /* Twin molded white ceramic side loop handles */
     const handleMat = new THREE.MeshPhysicalMaterial({
-      map: ceramicTex,
+      map: cerDiff,
+      normalMap: cerNorm,
+      normalScale: new THREE.Vector2(0.24, 0.24),
+      roughnessMap: cerRough,
       color: 0xeee9df,
       metalness: 0.0,
-      roughness: 0.58,
-      clearcoat: 0.12,
-      clearcoatRoughness: 0.44,
+      roughness: cerRough ? 0.64 : 0.58,
+      clearcoat: 0.14,
+      clearcoatRoughness: 0.42,
       specularIntensity: 0.24,
     });
 
@@ -685,15 +930,15 @@
       new THREE.Vector2(0.42, 0.05),
       new THREE.Vector2(0.00, 0.04),
     ];
-    const bodyGeo = new THREE.LatheGeometry(smoothProfile(pts, 180), 128);
-    /* Warm antique matte-satin brass: soft golden glow without harsh mirror hotspots */
+    const bodyGeo = addOrganicWarp(new THREE.LatheGeometry(smoothProfile(pts, 180), 128), 0.005, 0.004, 3.1);
+    /* Warm antique matte-satin brass: rich HDRI reflections without harsh mirror hotspots */
     const brassMat = new THREE.MeshPhysicalMaterial({
-      color: 0xc59a4a,
-      metalness: 0.58,
-      roughness: 0.60,
+      color: 0xb99046,
+      metalness: 0.72,
+      roughness: 0.54,
       roughnessMap: hammerBump.userData.rough,
       normalMap: hammerBump.userData.normal,
-      normalScale: new THREE.Vector2(0.75, 0.75),
+      normalScale: new THREE.Vector2(0.85, 0.85),
       specularIntensity: 0.35,
     });
     const body = new THREE.Mesh(bodyGeo, brassMat);
@@ -743,17 +988,36 @@
       new THREE.Vector2(0.42, 0.06),
       new THREE.Vector2(0.00, 0.05),
     ];
-    const bodyGeo = new THREE.LatheGeometry(smoothProfile(pts, 180), 128);
-    /* Unglazed terracotta: fully dielectric, very rough, with a dusty sheen lobe */
+    const bodyGeo = addOrganicWarp(new THREE.LatheGeometry(smoothProfile(pts, 180), 128), 0.007, 0.005, 1.3);
+    /* Subtle kiln-fired vertical tonal variation (toasted interior/base, warm terracotta wall, weathered lip) */
+    const bPos = bodyGeo.attributes.position;
+    const bCol = new Float32Array(bPos.count * 3);
+    for (let i = 0; i < bPos.count; i++) {
+      const bx = bPos.getX(i), by = bPos.getY(i), bz = bPos.getZ(i);
+      const br = Math.hypot(bx, bz);
+      const hT = clamp(by / 0.54, 0, 1);
+      const rimBand = Math.exp(-Math.pow((by - 0.52) / 0.06, 2));
+      const innerShadow = br < 0.88 && by < 0.42 ? 0.84 : 1.0;
+      const shade = lerp(0.82, 1.04, hT) * innerShadow * (1.0 - rimBand * 0.08);
+      bCol[i * 3] = shade;
+      bCol[i * 3 + 1] = shade * lerp(0.95, 1.0, hT);
+      bCol[i * 3 + 2] = shade * lerp(0.92, 0.98, hT);
+    }
+    bodyGeo.setAttribute('color', new THREE.BufferAttribute(bCol, 3));
+
+    /* Unglazed terracotta: fully dielectric, matte porous clay with scanned PBR relief */
     const clayMat = new THREE.MeshPhysicalMaterial({
+      color: clayTex.isScanned ? new THREE.Color(0xc45830) : new THREE.Color(0xffffff),
+      vertexColors: true,
       map: clayTex.diff,
       normalMap: clayTex.normal,
-      normalScale: new THREE.Vector2(0.8, 0.8),
-      roughness: 0.88,
+      normalScale: new THREE.Vector2(clayTex.isScanned ? 1.25 : 0.8, clayTex.isScanned ? 1.25 : 0.8),
+      roughnessMap: clayTex.rough || null,
+      roughness: clayTex.isScanned ? 0.96 : 0.88,
       metalness: 0.0,
-      sheen: 0.35,
-      sheenRoughness: 0.8,
-      sheenColor: new THREE.Color(0xe7a786),
+      sheen: 0.16,
+      sheenRoughness: 0.88,
+      sheenColor: new THREE.Color(0xd98b66),
     });
     const body = new THREE.Mesh(bodyGeo, clayMat);
     body.castShadow = true;
@@ -765,9 +1029,11 @@
     rimGeo.rotateX(Math.PI / 2);
     const rimMat = new THREE.MeshStandardMaterial({
       color: 0x9b4d33,
+      map: clayTex.isScanned ? clayTex.diff : null,
       normalMap: clayTex.normal,
-      normalScale: new THREE.Vector2(0.5, 0.5),
-      roughness: 0.84,
+      normalScale: new THREE.Vector2(0.75, 0.75),
+      roughnessMap: clayTex.rough || null,
+      roughness: 0.90,
       metalness: 0.0,
     });
     const rim = new THREE.Mesh(rimGeo, rimMat);
@@ -796,12 +1062,13 @@
     ];
     const domeGeo = new THREE.LatheGeometry(smoothProfile(pts, 140), 128);
     const lidMat = new THREE.MeshStandardMaterial({
-      color: 0xb45d3e,
+      color: clayTex.isScanned ? 0xc86b45 : 0xb45d3e,
       map: clayTex.diff,
       normalMap: clayTex.normal,
-      normalScale: new THREE.Vector2(0.7, 0.7),
-      roughness: 0.82,
-      metalness: 0.05,
+      normalScale: new THREE.Vector2(0.9, 0.9),
+      roughnessMap: clayTex.rough || null,
+      roughness: 0.88,
+      metalness: 0.02,
     });
     const dome = new THREE.Mesh(domeGeo, lidMat);
     dome.castShadow = true;
@@ -829,6 +1096,9 @@
   /** Artisanal glazed stoneware ceramic serving plate. */
   function buildServingPlate(ceramicTex) {
     const g = new THREE.Group();
+    const cerDiff = ceramicTex && ceramicTex.diff ? ceramicTex.diff : ceramicTex;
+    const cerNorm = ceramicTex && ceramicTex.normal ? ceramicTex.normal : null;
+    const cerRough = ceramicTex && ceramicTex.rough ? ceramicTex.rough : null;
     const pts = [
       new THREE.Vector2(0.00, 0.00),
       new THREE.Vector2(0.58, 0.00),
@@ -842,12 +1112,15 @@
       new THREE.Vector2(0.62, 0.075), // inner recessed well floor
       new THREE.Vector2(0.00, 0.068),
     ];
-    const plateGeo = new THREE.LatheGeometry(smoothProfile(pts, 160), 160);
+    const plateGeo = addOrganicWarp(new THREE.LatheGeometry(smoothProfile(pts, 160), 160), 0.004, 0.003, 4.1);
     /* Matte satin stoneware glaze (kept matte per the series look) */
     const plateMat = new THREE.MeshPhysicalMaterial({
-      map: ceramicTex,
+      map: cerDiff,
+      normalMap: cerNorm,
+      normalScale: new THREE.Vector2(0.28, 0.28),
+      roughnessMap: cerRough,
       color: 0xe0d6c6,
-      roughness: 0.52,
+      roughness: cerRough ? 0.58 : 0.52,
       metalness: 0.0,
       clearcoat: 0.22,
       clearcoatRoughness: 0.38,
@@ -996,10 +1269,11 @@
     /* Cast-iron 4-prong pan support grates */
     const grateMat = new THREE.MeshStandardMaterial({
       color: 0x232428,
-      metalness: 0.6,
-      roughness: 0.58,
+      metalness: 0.62,
+      roughness: 0.64,
+      roughnessMap: ironBump.userData.rough || null,
       normalMap: ironBump.userData.normal,
-      normalScale: new THREE.Vector2(0.5, 0.5),
+      normalScale: new THREE.Vector2(0.65, 0.65),
     });
     const grateRing = new THREE.Mesh(new THREE.TorusGeometry(2.55, 0.075, 16, 128), grateMat);
     grateRing.rotation.x = Math.PI / 2;
@@ -1090,31 +1364,84 @@
     return g;
   }
 
-  /** Folded woven linen kitchen towel resting on the walnut counter. */
+  /** Softly draped, multi-layered crumpled slub-linen kitchen napkin resting on the wood table. */
   function buildLinenTowel(linenTex) {
-    const geo = new THREE.BoxGeometry(2.35, 0.09, 3.15, 48, 2, 64);
-    const pos = geo.attributes.position;
-    for (let i = 0; i < pos.count; i++) {
-      const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
-      const ripple = Math.sin(x * 2.4 + z * 1.1) * 0.025 + Math.cos(z * 1.8) * 0.015;
-      if (y > 0) pos.setY(i, y + ripple);
-    }
-    geo.computeVertexNormals();
-    /* Woven cotton/linen: rough dielectric with a fabric sheen lobe */
+    const group = new THREE.Group();
     const mat = new THREE.MeshPhysicalMaterial({
       map: linenTex.diff,
       normalMap: linenTex.normal,
-      normalScale: new THREE.Vector2(0.7, 0.7),
-      roughness: 0.92,
+      normalScale: new THREE.Vector2(linenTex.isScanned ? 1.45 : 0.85, linenTex.isScanned ? 1.45 : 0.85),
+      roughnessMap: linenTex.rough || null,
+      roughness: 0.97,
       metalness: 0.0,
-      sheen: 0.6,
-      sheenRoughness: 0.6,
-      sheenColor: new THREE.Color(0x6f8f7c),
+      vertexColors: true,
+      sheen: 0.34,
+      sheenRoughness: 0.82,
+      sheenColor: new THREE.Color(0x4b5c43),
     });
-    const mesh = new THREE.Mesh(geo, mat);
-    mesh.castShadow = true;
-    mesh.receiveShadow = true;
-    return mesh;
+
+    function makeFoldLayer(w, h, d, seed, ridgeAmp) {
+      const geo = new THREE.BoxGeometry(w, h, d, 56, 2, 68);
+      const pos = geo.attributes.position;
+      const cols = new Float32Array(pos.count * 3);
+      for (let i = 0; i < pos.count; i++) {
+        let x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+        const nx = x / (w * 0.5);
+        const nz = z / (d * 0.5);
+        /* Soft pillowed rounded-cloth edge drop + pinched corner taper */
+        const edge = Math.max(Math.abs(nx), Math.abs(nz));
+        const corner = Math.hypot(nx, nz);
+        const edgeDrop = edge > 0.80 ? Math.pow((edge - 0.80) / 0.20, 2) * h * 0.74 : 0;
+        /* Asymmetric diagonal drapery ridges + pinched textile creases (matches hero napkin folds) */
+        const diag1 = x * 1.85 + z * 1.55 + seed;
+        const diag2 = x * 3.15 - z * 2.10 + seed * 1.7;
+        const ridge1 = Math.pow(0.5 + 0.5 * Math.sin(diag1), 1.35) * ridgeAmp * 1.45 - ridgeAmp * 0.55;
+        const ridge2 = Math.cos(diag2) * ridgeAmp * 0.45;
+        const pinch = Math.exp(-Math.pow(nx * 1.4 - nz * 0.8 + 0.2, 2) * 2.2) * Math.sin(x * 5.2 + z * 3.8 + seed) * ridgeAmp * 0.35;
+        /* Organic wavy cloth silhouette (eliminates stiff rectangular border) */
+        x += Math.sin(z * 1.7 + seed) * 0.085 + Math.cos(z * 3.1 - seed) * 0.032;
+        z += Math.cos(x * 1.9 + seed) * 0.070 + Math.sin(x * 3.3 + seed) * 0.025;
+        if (corner > 1.05) {
+          const pull = (corner - 1.05) * 0.14;
+          x *= 1 - pull;
+          z *= 1 - pull;
+        }
+        const totalLift = ridge1 + ridge2 + pinch;
+        if (y > 0) {
+          y = y + totalLift - edgeDrop;
+        } else {
+          y = y + Math.max(0, totalLift * 0.22);
+        }
+        pos.setXYZ(i, x, y, z);
+        /* Valley self-shadowing vertex tint for deep linen folds */
+        const valley = clamp(0.76 + (totalLift / (ridgeAmp * 1.35 + 0.001)) * 0.28, 0.58, 1.06);
+        const edgeAO = edge > 0.85 ? lerp(1.0, 0.78, (edge - 0.85) / 0.15) : 1.0;
+        const cVal = valley * edgeAO;
+        cols[i * 3] = cVal;
+        cols[i * 3 + 1] = cVal;
+        cols[i * 3 + 2] = cVal;
+      }
+      geo.setAttribute('color', new THREE.BufferAttribute(cols, 3));
+      geo.computeVertexNormals();
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      return mesh;
+    }
+
+    /* Lower folded cloth layer */
+    const bottomFold = makeFoldLayer(2.55, 0.065, 3.30, 0.4, 0.052);
+    bottomFold.position.set(0, 0.032, 0);
+    group.add(bottomFold);
+
+    /* Upper offset draped fold layer for authentic layered editorial napkin look */
+    const topFold = makeFoldLayer(2.15, 0.065, 2.95, 2.2, 0.082);
+    topFold.position.set(-0.20, 0.10, 0.16);
+    topFold.rotation.y = 0.14;
+    group.add(topFold);
+
+    addContactShadow(group, 1.55, 0.36);
+    return group;
   }
 
   /**
@@ -1264,20 +1591,44 @@
       sharedCache.set('tex:skinNorm', st.normal);
       sharedCache.set('tex:skinRough', st.rough);
     }
-    const skinMat = shared('mat:skin', () => new THREE.MeshPhysicalMaterial({
-      color: 0xffffff,
-      vertexColors: true,
-      map: sharedCache.get('tex:skinDiff'),
-      normalMap: sharedCache.get('tex:skinNorm'),
-      normalScale: new THREE.Vector2(0.46, 0.46),
-      roughnessMap: sharedCache.get('tex:skinRough'),
-      roughness: 0.68,
-      metalness: 0.0,
-      sheen: 0.28,
-      sheenColor: new THREE.Color(0xf2966e),
-      sheenRoughness: 0.60,
-      specularIntensity: 0.24,
-    }));
+    const skinMat = shared('mat:skin', () => {
+      const m = new THREE.MeshPhysicalMaterial({
+        color: 0xffffff,
+        vertexColors: true,
+        map: sharedCache.get('tex:skinDiff'),
+        normalMap: sharedCache.get('tex:skinNorm'),
+        normalScale: new THREE.Vector2(0.56, 0.56),
+        roughnessMap: sharedCache.get('tex:skinRough'),
+        roughness: 0.64,
+        metalness: 0.0,
+        sheen: 0.30,
+        sheenColor: new THREE.Color(0xf4986e),
+        sheenRoughness: 0.58,
+        specularIntensity: 0.28,
+      });
+      m.customProgramCacheKey = () => 'skin-sss-v1';
+      m.onBeforeCompile = (shader) => {
+        shader.fragmentShader = shader.fragmentShader.replace(
+          '#include <lights_fragment_end>',
+          `#include <lights_fragment_end>
+          /* Physically-inspired dermal Subsurface Scattering (SSS) wrap & edge translucency */
+          {
+            float sssNdotV = clamp(dot(normalize(geometryNormal), normalize(geometryViewDir)), 0.0, 1.0);
+            float sssRim = pow(1.0 - sssNdotV, 2.3);
+            vec3 sssTint = vec3(0.86, 0.25, 0.11);
+            float directLum = dot(reflectedLight.directDiffuse, vec3(0.299, 0.587, 0.114));
+            float indirectLum = dot(reflectedLight.indirectDiffuse, vec3(0.299, 0.587, 0.114));
+            /* Warm crimson-terracotta edge transmission + soft shadow-terminator scatter */
+            vec3 sssScatter = sssTint * diffuseColor.rgb * (
+              sssRim * (0.15 * directLum + 0.14 * indirectLum + 0.032) +
+              (1.0 - smoothstep(0.05, 0.45, directLum)) * 0.042 * (indirectLum + 0.18)
+            );
+            reflectedLight.indirectDiffuse += sssScatter;
+          }`
+        );
+      };
+      return m;
+    });
     const nailDiff = shared('tex:nailDiff', () => createNailTexture());
     const nailMat = shared('mat:nail', () => new THREE.MeshPhysicalMaterial({
       map: nailDiff,
@@ -1289,15 +1640,16 @@
       specularIntensity: 0.28,
     }));
     const cuffMat = shared('mat:cuff', () => new THREE.MeshPhysicalMaterial({
-      color: 0x3b5847,
+      color: linenTex && linenTex.isScanned ? 0xffffff : 0x3b5847,
       map: linenTex ? linenTex.diff : null,
       normalMap: linenTex ? linenTex.normal : null,
-      normalScale: new THREE.Vector2(0.85, 0.85),
-      roughness: 0.90,
+      normalScale: new THREE.Vector2(0.95, 0.95),
+      roughnessMap: linenTex && linenTex.rough ? linenTex.rough : null,
+      roughness: 0.94,
       metalness: 0.0,
-      sheen: 0.45,
-      sheenRoughness: 0.65,
-      sheenColor: new THREE.Color(0x7c9c89),
+      sheen: 0.52,
+      sheenRoughness: 0.68,
+      sheenColor: new THREE.Color(0x6d8267),
     }));
 
     const sstep = (a, b, v) => {
@@ -2022,20 +2374,29 @@
   }
 
   /** Small brushed stainless-steel prep katori (carried by handBowl). */
-  /** Matte bead-blasted / satin dark pewter-steel for utensils (zero mirror glare). */
+  /** Matte bead-blasted / satin dark seasoned iron-pewter for utensils (zero mirror glare). */
   function sharedSteel() {
-    return shared('mat:steel', () => new THREE.MeshPhysicalMaterial({
-      color: 0x767c84,
-      metalness: 0.28,
-      roughness: 0.74,
-      specularIntensity: 0.22,
-    }));
+    return shared('mat:steel', () => {
+      const ironPbr = getPbrPack('cast_iron', [2.5, 2.5]);
+      return new THREE.MeshPhysicalMaterial({
+        color: 0x565c64,
+        metalness: 0.44,
+        roughness: 0.72,
+        roughnessMap: ironPbr ? ironPbr.rough : null,
+        normalMap: ironPbr ? ironPbr.normal : null,
+        normalScale: new THREE.Vector2(0.55, 0.55),
+        specularIntensity: 0.24,
+      });
+    });
   }
   /** Warm handcrafted matte walnut wood for utensil handles (whisk, spoon, spatula). */
   function sharedHandleWood() {
     return shared('mat:handleWood', () => new THREE.MeshPhysicalMaterial({
       color: 0x6b472b,
-      roughness: 0.80,
+      normalMap: texBank && texBank.woodTex ? texBank.woodTex.normal : null,
+      normalScale: new THREE.Vector2(0.45, 0.45),
+      roughnessMap: texBank && texBank.woodTex ? texBank.woodTex.rough : null,
+      roughness: 0.84,
       metalness: 0.0,
       specularIntensity: 0.18,
     }));
@@ -2523,14 +2884,18 @@
 
   /* Instanced pools for 3D ingredients (falling, in katori, and in cooking vessel) */
   const MAX_PARTICLES = 380;
-  let sphereInst = null;     // mustard, curd dollops, fine powder/flour
-  let flatInst = null;       // veined 3D arched botanical leaves & petals (curry, coriander, tulsi, rose, poha)
+  let sphereInst = null;     // wrinkled black peppercorns, mustard seeds, curd dollops, fine powder
+  let flatInst = null;       // macro-textured glossy veined 3D curry/tulsi leaves & petals
+  let corianderInst = null;  // serrated 3-lobed ruffled fresh coriander (dhania) leaflets
+  let redChilliInst = null;  // curved crinkled glossy dried red chilli (sookhi lal mirch) pod segments
+  let tomatoInst = null;     // juicy translucent country tomato chunks with skin & seed gel
+  let peanutInst = null;     // plump roasted split peanut halves with mottled russet skin
   let cubeInst = null;       // faceted 3D crystals (mishri rock sugar, ginger)
   let onionDiceInst = null;  // curved multi-layered red-onion bulb-scale dice (burgundy skin + ivory flesh)
   let onionSliceInst = null; // curved multi-layered onion crescent slivers
   let ringInst = null;       // 3-lobed hollow green chilli cross-sections with pith septa & teardrop seeds
-  let seedInst = null;       // 5-ridged tapered curved seeds (cumin/jeera, dal, peanuts, almonds, saffron)
-  let cashewInst = null;     // curved 3D crescent cashew nuts
+  let seedInst = null;       // 5-ridged macro-textured seeds (cumin/jeera, dal, almonds, saffron)
+  let cashewInst = null;     // anatomical variable-radius toasted crescent cashew nuts
   let bubbleInst = null;
   let steamSprites = [];
   const dummy = new THREE.Object3D();
@@ -2549,6 +2914,7 @@
     panDrawn: false,
     foodCount: 0,
     foodGloss: 0.45,
+    foodHint: null,
     handCount: 0,
     katoriCount: 0,
     kettleCount: 0,
@@ -2560,6 +2926,10 @@
     streamCount: 0,
     sphereCount: 0,
     flatCount: 0,
+    corianderCount: 0,
+    redChilliCount: 0,
+    tomatoCount: 0,
+    peanutCount: 0,
     cubeCount: 0,
     onionDiceCount: 0,
     onionSliceCount: 0,
@@ -3056,46 +3426,481 @@
   }
 
   /**
-   * 3D arched & V-creased botanical leaf blade with pale central midrib & pinnate vein shading.
-   * Tinted per-instance via `setColorAt` for curry leaves, coriander, tulsi, rose petals & poha.
+   * 256x256 macro-photographic glossy curry/botanical leaf textures (diffuse + Sobel normal + roughness):
+   * pale yellow-green tapering central midrib, branching pinnate lateral veins, waxy cellular cuticle.
+   */
+  function createBotanicalLeafTextures() {
+    const W = 256, H = 256;
+    const diffC = makeCanvas(W, H), d = diffC.getContext('2d');
+    const bumpC = makeCanvas(W, H), b = bumpC.getContext('2d');
+    const roughC = makeCanvas(W, H), r = roughC.getContext('2d');
+
+    /* Neutral-bright chlorophyll base (tinted per-instance by vertexColors + instanceColor) */
+    const bg = d.createLinearGradient(0, 0, W, 0);
+    bg.addColorStop(0.0, '#c6d8b4');
+    bg.addColorStop(0.45, '#e0ecd2');
+    bg.addColorStop(0.85, '#d2e2c2');
+    bg.addColorStop(1.0, '#b8cca6');
+    d.fillStyle = bg;
+    d.fillRect(0, 0, W, H);
+
+    b.fillStyle = '#808080';
+    b.fillRect(0, 0, W, H);
+    r.fillStyle = '#626262'; // waxy glossy cuticle (~0.38)
+    r.fillRect(0, 0, W, H);
+
+    /* Subtle dark glossy margin & organic blistered chlorophyll mottling */
+    for (let i = 0; i < 42; i++) {
+      const cx = hash(i * 4.3 + 2) * W;
+      const cy = hash(i * 6.7 + 9) * H;
+      const rad = 10 + hash(i * 3.1) * 26;
+      const dark = i % 2 === 0;
+      const rg = d.createRadialGradient(cx, cy, 1, cx, cy, rad);
+      rg.addColorStop(0, dark ? 'rgba(65,98,52,0.16)' : 'rgba(252,255,236,0.14)');
+      rg.addColorStop(1, 'rgba(0,0,0,0)');
+      d.fillStyle = rg;
+      d.beginPath();
+      d.arc(cx, cy, rad, 0, TAU);
+      d.fill();
+
+      const brg = b.createRadialGradient(cx, cy, 1, cx, cy, rad * 0.75);
+      brg.addColorStop(0, dark ? 'rgba(104,104,104,0.28)' : 'rgba(154,154,154,0.28)');
+      brg.addColorStop(1, 'rgba(128,128,128,0)');
+      b.fillStyle = brg;
+      b.beginPath();
+      b.arc(cx, cy, rad * 0.75, 0, TAU);
+      b.fill();
+    }
+
+    /* Branching pinnate secondary lateral veins curving toward tip (+X = u) */
+    for (let k = 0; k < 11; k++) {
+      const ux = (0.09 + k * 0.078) * W;
+      for (const side of [-1, 1]) {
+        const y0 = H * 0.5;
+        const y1 = y0 + side * H * (0.44 - Math.abs(k - 4.5) * 0.032);
+        const x1 = ux + W * 0.16;
+        d.strokeStyle = 'rgba(248,255,218,0.42)';
+        d.lineWidth = 2.0;
+        d.beginPath();
+        d.moveTo(ux, y0);
+        d.quadraticCurveTo(ux + W * 0.07, y0 + side * H * 0.20, x1, y1);
+        d.stroke();
+
+        b.strokeStyle = 'rgba(186,186,186,0.68)';
+        b.lineWidth = 2.6;
+        b.beginPath();
+        b.moveTo(ux, y0);
+        b.quadraticCurveTo(ux + W * 0.07, y0 + side * H * 0.20, x1, y1);
+        b.stroke();
+
+        r.strokeStyle = 'rgba(140,140,140,0.45)';
+        r.lineWidth = 2.4;
+        r.beginPath();
+        r.moveTo(ux, y0);
+        r.quadraticCurveTo(ux + W * 0.07, y0 + side * H * 0.20, x1, y1);
+        r.stroke();
+      }
+    }
+
+    /* Crisp tapering central midrib (u: 0 -> 1 along y = H/2) */
+    for (let x = 0; x < W; x += 4) {
+      const frac = x / W;
+      const hw = lerp(5.2, 1.0, frac);
+      d.fillStyle = 'rgba(255,255,222,0.72)';
+      d.fillRect(x, H * 0.5 - hw, 4.5, hw * 2);
+      b.fillStyle = 'rgba(222,222,222,0.88)';
+      b.fillRect(x, H * 0.5 - hw * 1.1, 4.5, hw * 2.2);
+      r.fillStyle = 'rgba(155,155,155,0.62)';
+      r.fillRect(x, H * 0.5 - hw, 4.5, hw * 2);
+    }
+
+    return {
+      diff: finishTex(new THREE.CanvasTexture(diffC), { srgb: true }),
+      normal: heightToNormal(bumpC, 1.15),
+      rough: finishTex(new THREE.CanvasTexture(roughC)),
+    };
+  }
+
+  /** 256x256 fresh matte-translucent chopped coriander (dhania) texture (diffuse + normal). */
+  function createCorianderTextures() {
+    const W = 256, H = 256;
+    const diffC = makeCanvas(W, H), d = diffC.getContext('2d');
+    const bumpC = makeCanvas(W, H), b = bumpC.getContext('2d');
+    d.fillStyle = '#dcecd0';
+    d.fillRect(0, 0, W, H);
+    b.fillStyle = '#808080';
+    b.fillRect(0, 0, W, H);
+
+    /* Delicate radiating fan veins from stem base (x=W/2, y=H) */
+    for (let i = -5; i <= 5; i++) {
+      const ang = -Math.PI / 2 + i * 0.22;
+      d.strokeStyle = 'rgba(246,255,224,0.48)';
+      d.lineWidth = i === 0 ? 3.2 : 1.8;
+      d.beginPath();
+      d.moveTo(W * 0.5, H * 0.96);
+      d.quadraticCurveTo(
+        W * 0.5 + Math.cos(ang) * W * 0.35,
+        H * 0.96 + Math.sin(ang) * H * 0.45,
+        W * 0.5 + Math.cos(ang) * W * 0.65,
+        H * 0.96 + Math.sin(ang) * H * 0.88
+      );
+      d.stroke();
+
+      b.strokeStyle = 'rgba(182,182,182,0.65)';
+      b.lineWidth = i === 0 ? 3.6 : 2.2;
+      b.beginPath();
+      b.moveTo(W * 0.5, H * 0.96);
+      b.quadraticCurveTo(
+        W * 0.5 + Math.cos(ang) * W * 0.35,
+        H * 0.96 + Math.sin(ang) * H * 0.45,
+        W * 0.5 + Math.cos(ang) * W * 0.65,
+        H * 0.96 + Math.sin(ang) * H * 0.88
+      );
+      b.stroke();
+    }
+    return {
+      diff: finishTex(new THREE.CanvasTexture(diffC), { srgb: true }),
+      normal: heightToNormal(bumpC, 0.85),
+    };
+  }
+
+  /**
+   * 256x256 macro dried Indian red chilli (sookhi lal mirch) atlas (diffuse + crinkled normal):
+   * - v [0.0..0.78] (canvas y 56..256): deep glossy crimson-maroon leathery crinkled pericarp with dark blisters
+   * - v [0.78..1.0] (canvas y 0..56): open cut-end interior showing pale pith & golden chilli seeds
+   */
+  function createDriedRedChilliTextures() {
+    const W = 256, H = 256;
+    const diffC = makeCanvas(W, H), d = diffC.getContext('2d');
+    const bumpC = makeCanvas(W, H), b = bumpC.getContext('2d');
+
+    /* Outer leathery crimson pericarp */
+    const pg = d.createLinearGradient(0, 56, 0, H);
+    pg.addColorStop(0.0, '#8d140c');
+    pg.addColorStop(0.35, '#a81e12');
+    pg.addColorStop(0.70, '#7c1009');
+    pg.addColorStop(1.0, '#5a0a06');
+    d.fillStyle = pg;
+    d.fillRect(0, 56, W, H - 56);
+    b.fillStyle = '#808080';
+    b.fillRect(0, 0, W, H);
+
+    /* Longitudinal dehydration wrinkles & glossy ribs */
+    for (let y = 60; y < H; y += 5) {
+      const k = hash(y * 3.1 + 7);
+      const bright = y % 10 === 0;
+      d.strokeStyle = bright
+        ? `rgba(210,58,34,${0.26 + k * 0.20})`
+        : `rgba(42,4,2,${0.32 + k * 0.24})`;
+      d.lineWidth = 2.0 + k * 2.2;
+      d.beginPath();
+      for (let x = 0; x <= W; x += 16) {
+        const yy = y + Math.sin(x * 0.055 + y * 0.12) * 3.2;
+        if (x === 0) d.moveTo(x, yy); else d.lineTo(x, yy);
+      }
+      d.stroke();
+
+      b.strokeStyle = bright ? 'rgba(205,205,205,0.68)' : 'rgba(54,54,54,0.70)';
+      b.lineWidth = 2.6 + k * 1.8;
+      b.beginPath();
+      for (let x = 0; x <= W; x += 16) {
+        const yy = y + Math.sin(x * 0.055 + y * 0.12) * 3.2;
+        if (x === 0) b.moveTo(x, yy); else b.lineTo(x, yy);
+      }
+      b.stroke();
+    }
+
+    /* Subtle dark toasted ghee-fried blister spots */
+    for (let i = 0; i < 18; i++) {
+      const cx = hash(i * 5.7 + 11) * W;
+      const cy = 70 + hash(i * 8.3 + 4) * (H - 84);
+      const rad = 6 + hash(i * 2.9) * 14;
+      const rg = d.createRadialGradient(cx, cy, 1, cx, cy, rad);
+      rg.addColorStop(0, 'rgba(36,6,3,0.58)');
+      rg.addColorStop(1, 'rgba(36,6,3,0)');
+      d.fillStyle = rg;
+      d.beginPath();
+      d.arc(cx, cy, rad, 0, TAU);
+      d.fill();
+    }
+
+    /* Cut-end interior band (y: 0..56): dark hollow cavity + golden seeds */
+    d.fillStyle = '#481008';
+    d.fillRect(0, 0, W, 56);
+    for (let i = 0; i < 28; i++) {
+      const sx = hash(i * 7.3 + 3) * W;
+      const sy = 10 + hash(i * 4.1 + 9) * 36;
+      const sr = 4.5 + hash(i * 2.7) * 4.0;
+      d.fillStyle = i % 2 === 0 ? '#f0cf72' : '#d9ad48';
+      d.beginPath();
+      d.ellipse(sx, sy, sr, sr * 0.72, hash(i * 9.1) * TAU, 0, TAU);
+      d.fill();
+      b.fillStyle = 'rgb(195,195,195)';
+      b.beginPath();
+      b.arc(sx, sy, sr * 0.9, 0, TAU);
+      b.fill();
+    }
+
+    return {
+      diff: finishTex(new THREE.CanvasTexture(diffC), { srgb: true }),
+      normal: heightToNormal(bumpC, 1.45),
+    };
+  }
+
+  /**
+   * 256x256 macro juicy crushed country tomato atlas (diffuse + wet normal):
+   * - Left half (u: 0..0.5): glossy ruby-crimson curved outer skin
+   * - Right half (u: 0.5..1.0): translucent scarlet-orange fibrous pulp + creamy-gold tomato seeds
+   */
+  function createTomatoTextures() {
+    const W = 256, H = 256;
+    const diffC = makeCanvas(W, H), d = diffC.getContext('2d');
+    const bumpC = makeCanvas(W, H), b = bumpC.getContext('2d');
+    b.fillStyle = '#808080';
+    b.fillRect(0, 0, W, H);
+
+    /* Left half: glossy ruby-red skin */
+    const sg = d.createLinearGradient(0, 0, 128, H);
+    sg.addColorStop(0.0, '#e33b24');
+    sg.addColorStop(0.5, '#c42414');
+    sg.addColorStop(1.0, '#96150a');
+    d.fillStyle = sg;
+    d.fillRect(0, 0, 128, H);
+
+    /* Right half: juicy translucent red-orange pulp + gel pockets + seeds */
+    const fg = d.createRadialGradient(192, 128, 12, 192, 128, 96);
+    fg.addColorStop(0.0, '#f26a3c');
+    fg.addColorStop(0.55, '#d6361c');
+    fg.addColorStop(1.0, '#a61b0c');
+    d.fillStyle = fg;
+    d.fillRect(128, 0, 128, H);
+
+    for (let i = 0; i < 36; i++) {
+      const cx = 136 + hash(i * 4.7 + 2) * 112;
+      const cy = 12 + hash(i * 7.3 + 5) * 232;
+      const rad = 8 + hash(i * 3.1) * 20;
+      const rg = d.createRadialGradient(cx, cy, 1, cx, cy, rad);
+      rg.addColorStop(0, i % 2 === 0 ? 'rgba(255,152,96,0.34)' : 'rgba(130,16,8,0.28)');
+      rg.addColorStop(1, 'rgba(0,0,0,0)');
+      d.fillStyle = rg;
+      d.beginPath();
+      d.arc(cx, cy, rad, 0, TAU);
+      d.fill();
+
+      const br = b.createRadialGradient(cx, cy, 1, cx, cy, rad);
+      br.addColorStop(0, i % 2 === 0 ? 'rgba(165,165,165,0.45)' : 'rgba(90,90,90,0.45)');
+      br.addColorStop(1, 'rgba(128,128,128,0)');
+      b.fillStyle = br;
+      b.beginPath();
+      b.arc(cx, cy, rad, 0, TAU);
+      b.fill();
+    }
+
+    /* Tiny creamy-gold teardrop tomato seeds suspended in gel */
+    for (let i = 0; i < 14; i++) {
+      const sx = 148 + hash(i * 6.1 + 13) * 88;
+      const sy = 26 + hash(i * 8.9 + 7) * 204;
+      d.fillStyle = '#f8e2a6';
+      d.beginPath();
+      d.ellipse(sx, sy, 4.6, 2.8, hash(i * 3.7) * TAU, 0, TAU);
+      d.fill();
+      b.fillStyle = 'rgb(205,205,205)';
+      b.beginPath();
+      b.arc(sx, sy, 3.8, 0, TAU);
+      b.fill();
+    }
+
+    return {
+      diff: finishTex(new THREE.CanvasTexture(diffC), { srgb: true }),
+      normal: heightToNormal(bumpC, 0.95),
+    };
+  }
+
+  /** 256x256 macro roasted Indian peanut texture (mottled russet skin + toasted golden nut belly + normal). */
+  function createPeanutTextures() {
+    const W = 256, H = 256;
+    const diffC = makeCanvas(W, H), d = diffC.getContext('2d');
+    const bumpC = makeCanvas(W, H), b = bumpC.getContext('2d');
+
+    const bg = d.createLinearGradient(0, 0, 0, H);
+    bg.addColorStop(0.0, '#c88044');
+    bg.addColorStop(0.45, '#e2b06c');
+    bg.addColorStop(0.75, '#b86234');
+    bg.addColorStop(1.0, '#8d3c1e');
+    d.fillStyle = bg;
+    d.fillRect(0, 0, W, H);
+    b.fillStyle = '#808080';
+    b.fillRect(0, 0, W, H);
+
+    /* Mottled russet-crimson papery skin patches & dark roasted oil-toasted blush */
+    for (let i = 0; i < 32; i++) {
+      const cx = hash(i * 5.3 + 4) * W;
+      const cy = hash(i * 7.9 + 11) * H;
+      const rad = 12 + hash(i * 3.7) * 28;
+      const rg = d.createRadialGradient(cx, cy, 1, cx, cy, rad);
+      const kind = i % 3;
+      rg.addColorStop(0, kind === 0 ? 'rgba(138,44,24,0.48)' : kind === 1 ? 'rgba(72,26,10,0.36)' : 'rgba(248,214,152,0.32)');
+      rg.addColorStop(1, 'rgba(0,0,0,0)');
+      d.fillStyle = rg;
+      d.beginPath();
+      d.arc(cx, cy, rad, 0, TAU);
+      d.fill();
+    }
+
+    /* Fine longitudinal peanut striations */
+    for (let y = 4; y < H; y += 6) {
+      d.strokeStyle = y % 12 === 0 ? 'rgba(84,32,12,0.18)' : 'rgba(255,232,190,0.14)';
+      d.lineWidth = 1.6;
+      d.beginPath();
+      d.moveTo(0, y);
+      d.lineTo(W, y + (hash(y * 2.1) - 0.5) * 4);
+      d.stroke();
+      b.strokeStyle = y % 12 === 0 ? 'rgba(98,98,98,0.45)' : 'rgba(156,156,156,0.42)';
+      b.lineWidth = 1.8;
+      b.beginPath();
+      b.moveTo(0, y);
+      b.lineTo(W, y);
+      b.stroke();
+    }
+
+    return {
+      diff: finishTex(new THREE.CanvasTexture(diffC), { srgb: true }),
+      normal: heightToNormal(bumpC, 0.85),
+    };
+  }
+
+  /** 256x256 macro ghee-toasted cashew texture (creamy ivory flesh + caramelized golden outer-belly blush). */
+  function createCashewTextures() {
+    const W = 256, H = 256;
+    const diffC = makeCanvas(W, H), d = diffC.getContext('2d');
+    const bumpC = makeCanvas(W, H), b = bumpC.getContext('2d');
+
+    const bg = d.createLinearGradient(0, 0, 0, H);
+    bg.addColorStop(0.0, '#fbf1dc');
+    bg.addColorStop(0.55, '#f0d8a8');
+    bg.addColorStop(1.0, '#d8ac66');
+    d.fillStyle = bg;
+    d.fillRect(0, 0, W, H);
+    b.fillStyle = '#808080';
+    b.fillRect(0, 0, W, H);
+
+    /* Caramelized amber ghee-toast blotches along outer belly */
+    for (let i = 0; i < 20; i++) {
+      const cx = (0.15 + hash(i * 4.1 + 7) * 0.70) * W;
+      const cy = (0.20 + hash(i * 6.3 + 2) * 0.65) * H;
+      const rad = 14 + hash(i * 2.9) * 30;
+      const rg = d.createRadialGradient(cx, cy, 2, cx, cy, rad);
+      rg.addColorStop(0, 'rgba(176,94,22,0.44)');
+      rg.addColorStop(0.6, 'rgba(196,124,42,0.18)');
+      rg.addColorStop(1, 'rgba(196,124,42,0)');
+      d.fillStyle = rg;
+      d.beginPath();
+      d.arc(cx, cy, rad, 0, TAU);
+      d.fill();
+    }
+
+    /* Subtle organic cashew surface pores */
+    for (let i = 0; i < 600; i++) {
+      const x = hash(i * 3.1 + 1) * W, y = hash(i * 5.7 + 9) * H;
+      b.fillStyle = i % 2 === 0 ? 'rgba(104,104,104,0.34)' : 'rgba(154,154,154,0.28)';
+      b.fillRect(x, y, 2, 2);
+    }
+
+    return {
+      diff: finishTex(new THREE.CanvasTexture(diffC), { srgb: true }),
+      normal: heightToNormal(bumpC, 0.55),
+    };
+  }
+
+  /** 256x256 macro longitudinal spice-seed texture (cumin/jeera ridges + split dal hull grain). */
+  function createSpiceSeedTextures() {
+    const W = 256, H = 256;
+    const diffC = makeCanvas(W, H), d = diffC.getContext('2d');
+    const bumpC = makeCanvas(W, H), b = bumpC.getContext('2d');
+    d.fillStyle = '#e0d8cc';
+    d.fillRect(0, 0, W, H);
+    b.fillStyle = '#808080';
+    b.fillRect(0, 0, W, H);
+
+    for (let y = 0; y < H; y += 8) {
+      const hi = (y % 16 === 0);
+      d.fillStyle = hi ? 'rgba(255,248,232,0.34)' : 'rgba(62,40,18,0.28)';
+      d.fillRect(0, y, W, 4);
+      b.fillStyle = hi ? 'rgb(190,190,190)' : 'rgb(74,74,74)';
+      b.fillRect(0, y, W, 4);
+    }
+    return {
+      diff: finishTex(new THREE.CanvasTexture(diffC), { srgb: true }),
+      normal: heightToNormal(bumpC, 1.1),
+    };
+  }
+
+  /** 128x128 reticulated wrinkled dried-berry normal map for black peppercorns & spluttered mustard seeds. */
+  function createPepperMustardTextures() {
+    const W = 128, H = 128;
+    const bumpC = makeCanvas(W, H), b = bumpC.getContext('2d');
+    b.fillStyle = '#808080';
+    b.fillRect(0, 0, W, H);
+    for (let i = 0; i < 140; i++) {
+      const x = hash(i * 3.7 + 2) * W;
+      const y = hash(i * 5.9 + 7) * H;
+      const r = 3.5 + hash(i * 2.3) * 6.5;
+      const g = b.createRadialGradient(x, y, 0.5, x, y, r);
+      g.addColorStop(0, i % 2 === 0 ? 'rgba(32,32,32,0.72)' : 'rgba(215,215,215,0.68)');
+      g.addColorStop(1, 'rgba(128,128,128,0)');
+      b.fillStyle = g;
+      b.beginPath();
+      b.arc(x, y, r, 0, TAU);
+      b.fill();
+    }
+    return { normal: heightToNormal(bumpC, 1.65) };
+  }
+
+  /**
+   * 3D arched & V-creased botanical leaf blade with clean UVs, organic asymmetrical curl,
+   * pale central midrib & pinnate vein shading (curry leaves, tulsi, rose petals & poha).
    */
   function buildBotanicalLeafGeometry() {
     const gb = createColoredGeoBuilder();
     const NX = 8, NZ = 6;
-    const len = 0.175, wid = 0.108, thick = 0.007;
+    const len = 0.185, wid = 0.112, thick = 0.007;
 
     const bladePt = (ix, iz, top) => {
       const u = ix / NX;            // 0 (stem base) -> 1 (pointed tip)
       const v = (iz / NZ) * 2 - 1;  // -1 -> +1 across width
-      const env = Math.sin(Math.pow(u, 0.72) * Math.PI) * (1 - 0.18 * u);
+      const env = Math.sin(Math.pow(u, 0.72) * Math.PI) * (1 - 0.16 * u);
       const x = (u - 0.48) * len;
-      const z = v * (wid * 0.5) * env + 0.006 * Math.sin(u * Math.PI);
-      const archY = 0.014 * Math.sin(u * Math.PI) - 0.008 * u * u;
-      const vFoldY = 0.011 * Math.abs(v) * env;
+      const z = v * (wid * 0.5) * env + 0.009 * Math.sin(u * Math.PI);
+      const archY = 0.017 * Math.sin(u * Math.PI) - 0.011 * u * u;
+      const vFoldY = 0.013 * Math.abs(v) * env;
+      const twistY = 0.005 * v * u * env;
       const halfT = thick * (0.35 + 0.65 * (1 - Math.abs(v))) * (0.4 + 0.6 * env);
-      return [x, archY + vFoldY + (top ? halfT : -halfT), z];
+      return [x, archY + vFoldY + twistY + (top ? halfT : -halfT), z];
     };
 
     const bladeCol = (ix, iz) => {
       const u = ix / NX;
       const av = Math.abs((iz / NZ) * 2 - 1);
       const midrib = Math.exp(-av * av * 38) * (1 - 0.3 * u);
-      const pinnate = Math.pow(0.5 + 0.5 * Math.cos((u * 11 - av * 4.5) * Math.PI), 4) * 0.12 * (1 - av * 0.5);
-      const lum = clamp(0.88 + 0.22 * midrib + pinnate - 0.06 * av, 0.78, 1.15);
-      return new THREE.Color(lum, lum * 1.02, lum * 0.94);
+      const lum = clamp(0.90 + 0.18 * midrib - 0.08 * av, 0.78, 1.12);
+      return new THREE.Color(lum, lum * 1.02, lum * 0.95);
     };
 
     for (let ix = 0; ix < NX; ix++) {
       for (let iz = 0; iz < NZ; iz++) {
+        const u0 = ix / NX, u1 = (ix + 1) / NX;
+        const v0 = iz / NZ, v1 = (iz + 1) / NZ;
         const c00 = bladeCol(ix, iz), c10 = bladeCol(ix + 1, iz);
         const c11 = bladeCol(ix + 1, iz + 1), c01 = bladeCol(ix, iz + 1);
         gb.quad(
           bladePt(ix, iz, true), bladePt(ix, iz + 1, true), bladePt(ix + 1, iz + 1, true), bladePt(ix + 1, iz, true),
-          c00, c01, c11, c10
+          c00, c01, c11, c10, null, null, null, null,
+          [u0, v0], [u0, v1], [u1, v1], [u1, v0]
         );
         gb.quad(
           bladePt(ix, iz, false), bladePt(ix + 1, iz, false), bladePt(ix + 1, iz + 1, false), bladePt(ix, iz + 1, false),
-          c00, c10, c11, c01
+          c00, c10, c11, c01, null, null, null, null,
+          [u0, v0], [u1, v0], [u1, v1], [u0, v1]
         );
       }
     }
@@ -3103,7 +3908,224 @@
   }
 
   /**
-   * Pointed, gently curved, 5-ridged botanical seed spindle (`jeera`/cumin, dal, almonds, saffron).
+   * Sculpted serrated 3-lobed ruffled fresh coriander (dhania) leaflet cluster with UVs.
+   */
+  function buildCorianderLeafGeometry() {
+    const gb = createColoredGeoBuilder();
+    const white = new THREE.Color(0xffffff);
+    const lobes = [
+      { ang: 0,      rad: 0.082, ox: 0.000, oz: -0.022, lift: 0.012 },
+      { ang: -0.95,  rad: 0.068, ox: -0.044, oz:  0.014, lift: 0.008 },
+      { ang:  0.98,  rad: 0.066, ox:  0.042, oz:  0.016, lift: 0.009 },
+    ];
+    for (let l = 0; l < lobes.length; l++) {
+      const lb = lobes[l];
+      const N = 12;
+      const cx = lb.ox, cz = lb.oz, cy = lb.lift;
+      const cUv = [0.5, 0.85];
+      for (let i = 0; i < N; i++) {
+        const a0 = lb.ang - Math.PI * 0.65 + (i / N) * Math.PI * 1.3;
+        const a1 = lb.ang - Math.PI * 0.65 + ((i + 1) / N) * Math.PI * 1.3;
+        /* Jagged serrated coriander margin */
+        const j0 = (i % 2 === 0 ? 1.0 : 0.72) * lb.rad;
+        const j1 = ((i + 1) % 2 === 0 ? 1.0 : 0.72) * lb.rad;
+        const ruff0 = Math.sin(i * 1.9 + l * 2.1) * 0.009;
+        const ruff1 = Math.sin((i + 1) * 1.9 + l * 2.1) * 0.009;
+        const p0 = [cx + Math.sin(a0) * j0, cy + ruff0 + 0.004, cz - Math.cos(a0) * j0];
+        const p1 = [cx + Math.sin(a1) * j1, cy + ruff1 + 0.004, cz - Math.cos(a1) * j1];
+        const uv0 = [0.5 + Math.sin(a0) * 0.44, 0.85 - Math.cos(a0) * 0.72];
+        const uv1 = [0.5 + Math.sin(a1) * 0.44, 0.85 - Math.cos(a1) * 0.72];
+        gb.tri([cx, cy, cz], p1, p0, white, white, white, null, null, null, cUv, uv1, uv0);
+      }
+    }
+    return gb.build();
+  }
+
+  /**
+   * Curved, gently tapered, longitudinally crinkled dried Indian red chilli (sookhi lal mirch) pod segment
+   * with recessed open cut ends showing golden seeds.
+   */
+  function buildDriedRedChilliGeometry() {
+    const gb = createColoredGeoBuilder();
+    const white = new THREE.Color(0xffffff);
+    const NU = 12, NV = 12;
+    const len = 0.225, radBase = 0.044;
+
+    const podPt = (u, phi, rMul) => {
+      const taper = 1.0 - 0.24 * u + 0.08 * Math.sin(u * Math.PI);
+      const crinkle = 1.0 + 0.14 * Math.sin(5 * phi + u * 4.5) + 0.08 * Math.cos(3 * phi - u * 6.0);
+      const r = radBase * taper * crinkle * (rMul == null ? 1.0 : rMul);
+      const x = (u - 0.5) * len;
+      const curveZ = 0.026 * Math.sin(u * Math.PI);
+      const curveY = 0.010 * Math.sin(u * Math.PI);
+      return [x, curveY + r * Math.sin(phi), curveZ + r * Math.cos(phi)];
+    };
+
+    /* Outer crinkled crimson pericarp -> UV v in [0.0..0.76] */
+    for (let iu = 0; iu < NU; iu++) {
+      const u0 = iu / NU, u1 = (iu + 1) / NU;
+      for (let iv = 0; iv < NV; iv++) {
+        const v0 = iv / NV, v1 = (iv + 1) / NV;
+        const ph0 = v0 * TAU, ph1 = v1 * TAU;
+        gb.quad(
+          podPt(u0, ph0), podPt(u1, ph0), podPt(u1, ph1), podPt(u0, ph1),
+          white, white, white, white, null, null, null, null,
+          [u0, v0 * 0.76], [u1, v0 * 0.76], [u1, v1 * 0.76], [u0, v1 * 0.76]
+        );
+      }
+    }
+
+    /* Recessed cut-end seed caps -> UV v in [0.80..0.98] */
+    for (const endU of [0, 1]) {
+      const cPt = podPt(endU, 0, 0);
+      cPt[0] += endU === 0 ? 0.012 : -0.012;
+      for (let iv = 0; iv < NV; iv++) {
+        const ph0 = (iv / NV) * TAU, ph1 = ((iv + 1) / NV) * TAU;
+        const p0 = podPt(endU, ph0, 0.96), p1 = podPt(endU, ph1, 0.96);
+        const uA = iv / NV, uB = (iv + 1) / NV;
+        if (endU === 1) {
+          gb.tri(cPt, p0, p1, white, white, white, null, null, null, [0.5, 0.89], [uA, 0.98], [uB, 0.98]);
+        } else {
+          gb.tri(cPt, p1, p0, white, white, white, null, null, null, [0.5, 0.89], [uB, 0.98], [uA, 0.98]);
+        }
+      }
+    }
+    return gb.build();
+  }
+
+  /**
+   * Sculpted juicy country tomato wedge/chunk with curved ruby skin back & fibrous seed-gel faces.
+   */
+  function buildTomatoChunkGeometry() {
+    const gb = createColoredGeoBuilder();
+    const white = new THREE.Color(0xffffff);
+    const NU = 6, NV = 5;
+    const W = 0.145, L = 0.115, H = 0.068;
+
+    const pt = (u, v, top) => {
+      const x = (u - 0.5) * W * (1.0 - 0.22 * Math.abs(v - 0.5));
+      const z = (v - 0.5) * L * (1.0 - 0.16 * Math.pow(2 * u - 1, 2));
+      const dome = Math.sin(u * Math.PI) * Math.sin(v * Math.PI);
+      const y = top
+        ? 0.008 + H * 0.65 * dome + 0.006 * Math.sin(u * 9 + v * 7)
+        : -H * 0.35 * dome;
+      return [x, y, z];
+    };
+
+    /* Top juicy pulp/seed face -> UV u:[0.52..0.98] */
+    for (let iu = 0; iu < NU; iu++) {
+      const u0 = iu / NU, u1 = (iu + 1) / NU;
+      for (let iv = 0; iv < NV; iv++) {
+        const v0 = iv / NV, v1 = (iv + 1) / NV;
+        gb.quad(
+          pt(u0, v0, true), pt(u0, v1, true), pt(u1, v1, true), pt(u1, v0, true),
+          white, white, white, white, null, null, null, null,
+          [lerp(0.52, 0.98, u0), v0], [lerp(0.52, 0.98, u0), v1], [lerp(0.52, 0.98, u1), v1], [lerp(0.52, 0.98, u1), v0]
+        );
+        /* Bottom curved glossy ruby skin -> UV u:[0.02..0.48] */
+        gb.quad(
+          pt(u0, v0, false), pt(u1, v0, false), pt(u1, v1, false), pt(u0, v1, false),
+          white, white, white, white, null, null, null, null,
+          [lerp(0.02, 0.48, u0), v0], [lerp(0.02, 0.48, u1), v0], [lerp(0.02, 0.48, u1), v1], [lerp(0.02, 0.48, u0), v1]
+        );
+      }
+    }
+    return gb.build();
+  }
+
+  /**
+   * Sculpted plump roasted Indian split peanut half / kernel with rounded dorsal back & flat-creased belly.
+   */
+  function buildPeanutGeometry() {
+    const gb = createColoredGeoBuilder();
+    const white = new THREE.Color(0xffffff);
+    const NU = 10, NV = 12;
+    const len = 0.145, rx = 0.048, ry = 0.042;
+
+    const pt = (iu, iv) => {
+      const u = iu / NU;
+      const phi = (iv / NV) * TAU;
+      /* Subtle peanut waist indentation mid-kernel + asymmetrical plump head */
+      const env = Math.sin(u * Math.PI) * (0.94 + 0.14 * Math.sin(u * TAU) - 0.08 * Math.exp(-Math.pow((u - 0.5) / 0.18, 2)));
+      const cp = Math.cos(phi), sp = Math.sin(phi);
+      /* Flatten lower split face slightly with a subtle cotyledon groove */
+      const yMul = sp < 0 ? 0.62 : 1.05;
+      const groove = sp < -0.5 ? 0.005 * (1 - Math.abs(cp)) : 0;
+      const x = (u - 0.5) * len;
+      return [x, sp * ry * env * yMul + groove, cp * rx * env];
+    };
+
+    for (let iu = 0; iu < NU; iu++) {
+      const u0 = iu / NU, u1 = (iu + 1) / NU;
+      for (let iv = 0; iv < NV; iv++) {
+        const v0 = iv / NV, v1 = (iv + 1) / NV;
+        gb.quad(
+          pt(iu, iv), pt(iu + 1, iv), pt(iu + 1, iv + 1), pt(iu, iv + 1),
+          white, white, white, white, null, null, null, null,
+          [u0, v0], [u1, v0], [u1, v1], [u0, v1]
+        );
+      }
+    }
+    return gb.build();
+  }
+
+  /**
+   * Anatomical variable-radius curved crescent cashew nut loft (plump head lobe, slender tail, inner crease).
+   */
+  function buildCashewGeometry() {
+    const gb = createColoredGeoBuilder();
+    const white = new THREE.Color(0xffffff);
+    const curve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(-0.088, 0,  0.038),
+      new THREE.Vector3(-0.048, 0, -0.036),
+      new THREE.Vector3( 0.012, 0, -0.052),
+      new THREE.Vector3( 0.070, 0, -0.016),
+      new THREE.Vector3( 0.088, 0,  0.042),
+    ]);
+    const NU = 16, NV = 12;
+    const frames = curve.computeFrenetFrames(NU, false);
+    const pts = curve.getSpacedPoints(NU);
+    const up = new THREE.Vector3(0, 1, 0);
+
+    const ringPt = (iu, iv) => {
+      const u = iu / NU;
+      const phi = (iv / NV) * TAU;
+      /* Plump rounded head at u~0.25, graceful taper toward tail at u~0.85, smooth closed tips */
+      const endCap = Math.sin(Math.pow(u, 0.85) * Math.PI);
+      const headPlump = 1.18 - 0.36 * u;
+      const baseR = Math.max(0.002, 0.042 * Math.pow(endCap, 0.55) * headPlump);
+      const c = pts[iu];
+      const T = frames.tangents[iu];
+      const side = new THREE.Vector3().crossVectors(T, up).normalize();
+      const bin = new THREE.Vector3().crossVectors(side, T).normalize();
+      const cp = Math.cos(phi), sp = Math.sin(phi);
+      /* Subtle kidney flattening on inner concave side */
+      const rad = baseR * (1.0 - 0.14 * Math.max(0, -cp));
+      return [
+        c.x + side.x * cp * rad + bin.x * sp * rad * 0.84,
+        c.y + side.y * cp * rad + bin.y * sp * rad * 0.84,
+        c.z + side.z * cp * rad + bin.z * sp * rad * 0.84,
+      ];
+    };
+
+    for (let iu = 0; iu < NU; iu++) {
+      const u0 = iu / NU, u1 = (iu + 1) / NU;
+      for (let iv = 0; iv < NV; iv++) {
+        const v0 = iv / NV, v1 = (iv + 1) / NV;
+        gb.quad(
+          ringPt(iu, iv), ringPt(iu + 1, iv), ringPt(iu + 1, iv + 1), ringPt(iu, iv + 1),
+          white, white, white, white, null, null, null, null,
+          [u0, v0], [u1, v0], [u1, v1], [u0, v1]
+        );
+      }
+    }
+    const geo = gb.build();
+    geo.center();
+    return geo;
+  }
+
+  /**
+   * Pointed, gently curved, 5-ridged botanical seed spindle (`jeera`/cumin, dal, almonds, saffron) with UVs.
    */
   function buildTaperedSeedGeometry() {
     const gb = createColoredGeoBuilder();
@@ -3129,9 +4151,15 @@
     };
 
     for (let iu = 0; iu < NU; iu++) {
+      const u0 = iu / NU, u1 = (iu + 1) / NU;
       for (let iv = 0; iv < NV; iv++) {
+        const v0 = iv / NV, v1 = (iv + 1) / NV;
         const c0 = col(iv), c1 = col(iv + 1);
-        gb.quad(pt(iu, iv), pt(iu + 1, iv), pt(iu + 1, iv + 1), pt(iu, iv + 1), c0, c0, c1, c1);
+        gb.quad(
+          pt(iu, iv), pt(iu + 1, iv), pt(iu + 1, iv + 1), pt(iu, iv + 1),
+          c0, c0, c1, c1, null, null, null, null,
+          [u0, v0], [u1, v0], [u1, v1], [u0, v1]
+        );
       }
     }
     return gb.build();
@@ -3359,30 +4387,42 @@
     renderer.shadowMap.enabled = true;
     /* PCFSoftShadowMap was removed in r187; PCF + shadow.radius is the soft path */
     renderer.shadowMap.type = THREE.PCFShadowMap;
-    renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 0.84;
+    renderer.toneMapping = THREE.AgXToneMapping;
+    renderer.toneMappingExposure = 0.78;
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     MAX_ANISO = renderer.capabilities.getMaxAnisotropy();
 
     scene = new THREE.Scene();
     scene.background = new THREE.Color(0x28190e);
 
-    /* HDR studio image-based lighting (diffuse + soft matte reflections) */
-    envRT = buildStudioEnvironment(renderer);
-    scene.environment = envRT.texture;
-    scene.environmentIntensity = 0.72;
+    /* Real CC0 studio HDRI (Poly Haven studio_small_03) via PMREM, with procedural fallback */
+    if (window.__STUDIO_HDRI) {
+      const hdrTex = window.__STUDIO_HDRI;
+      hdrTex.mapping = THREE.EquirectangularReflectionMapping;
+      const pmrem = new THREE.PMREMGenerator(renderer);
+      pmrem.compileEquirectangularShader();
+      envRT = pmrem.fromEquirectangular(hdrTex);
+      pmrem.dispose();
+      scene.environment = envRT.texture;
+      scene.environmentIntensity = 0.26;
+      scene.environmentRotation = new THREE.Euler(0, 0.75, 0);
+    } else {
+      envRT = buildStudioEnvironment(renderer);
+      scene.environment = envRT.texture;
+      scene.environmentIntensity = 0.72;
+    }
 
     /* Cinematic hero food-photography perspective camera (~21° off vertical) */
     camera = new THREE.PerspectiveCamera(35, W / H, 0.5, 60);
     camera.position.set(0, 15.2, 6.0);
     camera.lookAt(0, 0.38, -0.15);
 
-    /* ---- Three-point warm food studio lighting. The HDR environment now carries
-       the ambient/soft fill, so the hemisphere is only a faint sky/table tint. ---- */
-    const hemi = new THREE.HemisphereLight(0xeef4ff, 0x5c3920, 0.12);
+    /* ---- Three-point warm food studio lighting. The HDR environment carries
+       authentic softbox reflections while the directional key shapes DSLR contrast. ---- */
+    const hemi = new THREE.HemisphereLight(0xeef4ff, 0x4a2c16, 0.04);
     scene.add(hemi);
 
-    keyLight = new THREE.DirectionalLight(0xfff1dc, 1.6);
+    keyLight = new THREE.DirectionalLight(0xfff0d8, 1.65);
     keyLight.position.set(-6.8, 13.2, -3.8);
     keyLight.castShadow = true;
     keyLight.shadow.mapSize.set(QUALITY.shadowMap, QUALITY.shadowMap);
@@ -3398,11 +4438,11 @@
     keyLight.shadow.radius = 4 * (QUALITY.shadowMap / 2048);
     scene.add(keyLight);
 
-    const rimLight = new THREE.DirectionalLight(0xffd79e, 0.4);
+    const rimLight = new THREE.DirectionalLight(0xffd79e, 0.38);
     rimLight.position.set(7.5, 6.8, -6.2);
     scene.add(rimLight);
 
-    const frontFill = new THREE.DirectionalLight(0xfff4e6, 0.12);
+    const frontFill = new THREE.DirectionalLight(0xfff4e6, 0.06);
     frontFill.position.set(2.2, 6.5, 9.0);
     scene.add(frontFill);
 
@@ -3414,7 +4454,7 @@
     /* ---- Base Environment Textures (vessel textures are built lazily on demand) ---- */
     const woodTex = createWoodTextures();
     const linenTex = createLinenTextures();
-    const steamTex = createSteamSpriteTexture();
+    const steamTexList = createWispySteamTextures();
     texBank = {
       woodTex,
       linenTex,
@@ -3437,57 +4477,142 @@
     };
 
     /* ---- Static & Reusable Environment Meshes ---- */
-    const counterGeo = new THREE.PlaneGeometry(26, 26);
+    const counterGeo = new THREE.PlaneGeometry(14.5, 14.5);
     counterGeo.rotateX(-Math.PI / 2);
     const counterMat = new THREE.MeshPhysicalMaterial({
       map: woodTex.diff,
       normalMap: woodTex.normal,
-      normalScale: new THREE.Vector2(0.9, 0.9),
+      normalScale: new THREE.Vector2(0.55, 0.55),
       roughnessMap: woodTex.rough,
-      roughness: 0.80,
+      roughness: 0.92,
       metalness: 0.0,
-      /* Oiled butcher-block: a faint, broad coat sheen over the grain */
-      clearcoat: 0.05,
-      clearcoatRoughness: 0.6,
+      /* Dry-weathered rustic matte walnut/teak finish matching DSLR hero photography */
+      clearcoat: 0.0,
     });
     counterMesh = new THREE.Mesh(counterGeo, counterMat);
+    counterMesh.userData.hasPhotoWood = Boolean(woodTex.isPhoto);
     counterMesh.receiveShadow = true;
     scene.add(counterMesh);
 
     towelMesh = buildLinenTowel(linenTex);
-    towelMesh.position.set(-4.65, 0.045, 2.75);
-    towelMesh.rotation.y = 0.14;
+    towelMesh.position.set(-4.52, 0.0, 2.86);
+    towelMesh.rotation.y = 0.36;
     scene.add(towelMesh);
 
-    /* Decorative dark matte stoneware spice pinch bowl in upper-right corner */
+    /* Handcrafted warm antique-brass serving spoon resting diagonally at lower-right (echoing hero photo) */
+    const accentBrassSpoon = new THREE.Group();
+    const brassPbr = getPbrPack('brass', [2, 2]);
+    const absMat = new THREE.MeshPhysicalMaterial({
+      color: 0xa48448,
+      metalness: 0.74,
+      roughness: 0.52,
+      roughnessMap: brassPbr ? brassPbr.rough : null,
+      normalMap: brassPbr ? brassPbr.normal : null,
+      normalScale: new THREE.Vector2(0.45, 0.45),
+      clearcoat: 0.06,
+      clearcoatRoughness: 0.55,
+    });
+    const absBowl = new THREE.Mesh(new THREE.SphereGeometry(0.46, 28, 18, 0, TAU, Math.PI * 0.56, Math.PI * 0.44), absMat);
+    absBowl.scale.set(1.02, 0.42, 1.18);
+    absBowl.position.set(0, 0.18, -0.78);
+    absBowl.castShadow = true;
+    absBowl.receiveShadow = true;
+    accentBrassSpoon.add(absBowl);
+    const absHandlePts = [
+      new THREE.Vector3(0, 0.07, -0.34),
+      new THREE.Vector3(0, 0.11, 0.25),
+      new THREE.Vector3(0, 0.09, 1.05),
+      new THREE.Vector3(0, 0.05, 1.72),
+    ];
+    const absHandle = new THREE.Mesh(
+      new THREE.TubeGeometry(new THREE.CatmullRomCurve3(absHandlePts), 20, 0.062, 10, false),
+      absMat
+    );
+    absHandle.scale.set(1.35, 0.52, 1.0);
+    absHandle.castShadow = true;
+    absHandle.receiveShadow = true;
+    accentBrassSpoon.add(absHandle);
+    addContactShadow(accentBrassSpoon, 0.85, 0.30);
+    accentBrassSpoon.position.set(4.42, 0.0, 1.78);
+    accentBrassSpoon.rotation.y = 0.56;
+    scene.add(accentBrassSpoon);
+
+    /* Decorative dark matte stoneware spice pinch bowl + fresh curry leaves in upper-right corner */
     const accentPinch = new THREE.Group();
     const pbPts = [
       new THREE.Vector2(0.00, 0.00),
-      new THREE.Vector2(0.32, 0.01),
-      new THREE.Vector2(0.46, 0.14),
-      new THREE.Vector2(0.48, 0.28),
-      new THREE.Vector2(0.43, 0.28),
-      new THREE.Vector2(0.36, 0.12),
+      new THREE.Vector2(0.36, 0.01),
+      new THREE.Vector2(0.52, 0.14),
+      new THREE.Vector2(0.54, 0.30),
+      new THREE.Vector2(0.48, 0.30),
+      new THREE.Vector2(0.40, 0.12),
       new THREE.Vector2(0.00, 0.06),
     ];
+    const ironPbr = getPbrPack('cast_iron', [2.5, 2.5]);
+    const pbGeo = addOrganicWarp(new THREE.LatheGeometry(pbPts, 48), 0.010, 0.006, 5.2);
     const pbMesh = new THREE.Mesh(
-      new THREE.LatheGeometry(pbPts, 32),
-      new THREE.MeshStandardMaterial({ color: 0x322d29, roughness: 0.72, metalness: 0.08 })
+      pbGeo,
+      new THREE.MeshStandardMaterial({
+        color: 0x2c2825,
+        roughness: 0.84,
+        roughnessMap: ironPbr ? ironPbr.rough : null,
+        normalMap: ironPbr ? ironPbr.normal : null,
+        normalScale: new THREE.Vector2(0.65, 0.65),
+        metalness: 0.08,
+      })
     );
     pbMesh.castShadow = true;
     pbMesh.receiveShadow = true;
     accentPinch.add(pbMesh);
-    /* Whole black peppercorns & golden mustard seeds inside pinch bowl */
-    const pepGeo = new THREE.SphereGeometry(0.065, 8, 8);
-    const pepMat = new THREE.MeshStandardMaterial({ color: 0x261d17, roughness: 0.52 });
-    for (let i = 0; i < 16; i++) {
+    addContactShadow(accentPinch, 0.62, 0.38);
+
+    /* Mixed artisanal whole spices inside pinch bowl (black peppercorns + golden cumin/mustard) */
+    const pepGeo = new THREE.SphereGeometry(0.062, 8, 8);
+    const pepMat = new THREE.MeshStandardMaterial({ color: 0x241b15, roughness: 0.56 });
+    const seedMat = new THREE.MeshStandardMaterial({ color: 0xb98c44, roughness: 0.65 });
+    for (let i = 0; i < 18; i++) {
       const a = hash(880 + i * 3.1) * TAU;
-      const d = Math.sqrt(hash(910 + i * 2.3)) * 0.28;
-      const pep = new THREE.Mesh(pepGeo, pepMat);
-      pep.position.set(Math.cos(a) * d, 0.15 + (i % 3) * 0.03, Math.sin(a) * d);
+      const d = Math.sqrt(hash(910 + i * 2.3)) * 0.32;
+      const pep = new THREE.Mesh(pepGeo, i % 4 === 0 ? seedMat : pepMat);
+      if (i % 4 === 0) pep.scale.set(1.3, 0.6, 0.7);
+      pep.position.set(Math.cos(a) * d, 0.14 + (i % 3) * 0.03, Math.sin(a) * d);
       accentPinch.add(pep);
     }
-    accentPinch.position.set(4.55, 0.0, -3.55);
+
+    /* 3 fresh arched glossy veined emerald curry leaves resting beside the stoneware pinch bowl */
+    const leafTex = createBotanicalLeafTextures();
+    const leafGeo = buildBotanicalLeafGeometry();
+    const accentLeafMat = new THREE.MeshPhysicalMaterial({
+      color: 0x22561a,
+      map: leafTex.diff,
+      normalMap: leafTex.normal,
+      normalScale: new THREE.Vector2(0.85, 0.85),
+      roughnessMap: leafTex.rough,
+      vertexColors: true,
+      roughness: 0.38,
+      metalness: 0.0,
+      clearcoat: 0.44,
+      clearcoatRoughness: 0.22,
+      sheen: 0.14,
+      sheenColor: new THREE.Color(0x3b6e26),
+      side: THREE.DoubleSide,
+    });
+    const leafSpecs = [
+      { x: -0.68, z: 0.36, ry: 0.55, s: 0.34 },
+      { x: -0.44, z: 0.58, ry: 1.25, s: 0.30 },
+      { x: -0.82, z: 0.12, ry: -0.35, s: 0.28 },
+    ];
+    for (const ls of leafSpecs) {
+      const lf = new THREE.Mesh(leafGeo, accentLeafMat);
+      lf.position.set(ls.x, 0.03, ls.z);
+      lf.rotation.y = ls.ry;
+      lf.scale.setScalar(ls.s);
+      lf.castShadow = true;
+      lf.receiveShadow = true;
+      accentPinch.add(lf);
+    }
+
+    accentPinch.position.set(4.52, 0.0, -3.52);
     scene.add(accentPinch);
 
     /* ---- Dynamic Food Surface Shared Geometry (slots created lazily up to 2 vessels) ----
@@ -3522,21 +4647,53 @@
       ripplePool.push(rp);
     }
 
-    /* ---- Instanced 3D Particles (Botanical Ingredients, Spices, Herbs, Bubbles) ---- */
+    /* ---- Instanced 3D Particles (Macro-Textured Botanical Ingredients, Spices, Herbs, Bubbles) ---- */
+    const pepperTex = createPepperMustardTextures();
+    const sphereGeo = new THREE.IcosahedronGeometry(0.056, 2);
+    const spPos = sphereGeo.attributes.position;
+    for (let i = 0; i < spPos.count; i++) {
+      const vx = spPos.getX(i), vy = spPos.getY(i), vz = spPos.getZ(i);
+      const lump = 1.0 + 0.07 * Math.sin(vx * 75 + vy * 62) * Math.cos(vz * 68);
+      spPos.setXYZ(i, vx * lump, vy * lump, vz * lump);
+    }
+    sphereGeo.computeVertexNormals();
     sphereInst = new THREE.InstancedMesh(
-      new THREE.IcosahedronGeometry(0.056, 1),
-      new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.56, metalness: 0.02 }),
+      sphereGeo,
+      new THREE.MeshPhysicalMaterial({
+        color: 0xffffff,
+        normalMap: pepperTex.normal,
+        normalScale: new THREE.Vector2(0.95, 0.95),
+        roughness: 0.42,
+        metalness: 0.02,
+        clearcoat: 0.32,
+        clearcoatRoughness: 0.28,
+      }),
       MAX_PARTICLES
     );
     sphereInst.castShadow = true;
+    sphereInst.receiveShadow = true;
     sphereInst.count = 0;
     sphereInst.frustumCulled = false;
     scene.add(sphereInst);
 
-    /* Arched, V-creased & veined botanical leaf/petal geometry */
+    /* Arched, V-creased & macro-veined glossy botanical leaf/petal geometry (curry, tulsi, rose, poha) */
     flatInst = new THREE.InstancedMesh(
-      buildBotanicalLeafGeometry(),
-      new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.48, metalness: 0.01 }),
+      leafGeo,
+      new THREE.MeshPhysicalMaterial({
+        color: 0xffffff,
+        map: leafTex.diff,
+        normalMap: leafTex.normal,
+        normalScale: new THREE.Vector2(0.90, 0.90),
+        roughnessMap: leafTex.rough,
+        vertexColors: true,
+        roughness: 0.38,
+        metalness: 0.0,
+        clearcoat: 0.44,
+        clearcoatRoughness: 0.22,
+        sheen: 0.14,
+        sheenColor: new THREE.Color(0x3b6e26),
+        side: THREE.DoubleSide,
+      }),
       MAX_PARTICLES
     );
     flatInst.castShadow = true;
@@ -3544,6 +4701,97 @@
     flatInst.count = 0;
     flatInst.frustumCulled = false;
     scene.add(flatInst);
+
+    /* Sculpted serrated 3-lobed fresh chopped coriander (dhania) leaflets */
+    const coriTex = createCorianderTextures();
+    corianderInst = new THREE.InstancedMesh(
+      buildCorianderLeafGeometry(),
+      new THREE.MeshPhysicalMaterial({
+        color: 0xffffff,
+        map: coriTex.diff,
+        normalMap: coriTex.normal,
+        normalScale: new THREE.Vector2(0.75, 0.75),
+        roughness: 0.56,
+        metalness: 0.0,
+        clearcoat: 0.08,
+        clearcoatRoughness: 0.45,
+        sheen: 0.26,
+        sheenColor: new THREE.Color(0x6ea844),
+        side: THREE.DoubleSide,
+      }),
+      MAX_PARTICLES
+    );
+    corianderInst.castShadow = true;
+    corianderInst.receiveShadow = true;
+    corianderInst.count = 0;
+    corianderInst.frustumCulled = false;
+    scene.add(corianderInst);
+
+    /* Curved crinkled glossy dried Indian red chilli (sookhi lal mirch) pod segments */
+    const redChilliTex = createDriedRedChilliTextures();
+    redChilliInst = new THREE.InstancedMesh(
+      buildDriedRedChilliGeometry(),
+      new THREE.MeshPhysicalMaterial({
+        color: 0xffffff,
+        map: redChilliTex.diff,
+        normalMap: redChilliTex.normal,
+        normalScale: new THREE.Vector2(1.15, 1.15),
+        roughness: 0.30,
+        metalness: 0.0,
+        clearcoat: 0.62,
+        clearcoatRoughness: 0.18,
+      }),
+      120
+    );
+    redChilliInst.castShadow = true;
+    redChilliInst.receiveShadow = true;
+    redChilliInst.count = 0;
+    redChilliInst.frustumCulled = false;
+    scene.add(redChilliInst);
+
+    /* Juicy translucent country tomato chunks with ruby skin & pale-gold seeds */
+    const tomatoTex = createTomatoTextures();
+    tomatoInst = new THREE.InstancedMesh(
+      buildTomatoChunkGeometry(),
+      new THREE.MeshPhysicalMaterial({
+        color: 0xffffff,
+        map: tomatoTex.diff,
+        normalMap: tomatoTex.normal,
+        normalScale: new THREE.Vector2(0.85, 0.85),
+        roughness: 0.18,
+        metalness: 0.0,
+        clearcoat: 0.76,
+        clearcoatRoughness: 0.12,
+      }),
+      160
+    );
+    tomatoInst.castShadow = true;
+    tomatoInst.receiveShadow = true;
+    tomatoInst.count = 0;
+    tomatoInst.frustumCulled = false;
+    scene.add(tomatoInst);
+
+    /* Plump roasted split Indian peanuts with mottled russet skin & toasted golden belly */
+    const peanutTex = createPeanutTextures();
+    peanutInst = new THREE.InstancedMesh(
+      buildPeanutGeometry(),
+      new THREE.MeshPhysicalMaterial({
+        color: 0xffffff,
+        map: peanutTex.diff,
+        normalMap: peanutTex.normal,
+        normalScale: new THREE.Vector2(0.80, 0.80),
+        roughness: 0.36,
+        metalness: 0.0,
+        clearcoat: 0.36,
+        clearcoatRoughness: 0.24,
+      }),
+      180
+    );
+    peanutInst.castShadow = true;
+    peanutInst.receiveShadow = true;
+    peanutInst.count = 0;
+    peanutInst.frustumCulled = false;
+    scene.add(peanutInst);
 
     /* Faceted 3D crystalline chunks (mishri rock-sugar crystals & ginger bits) */
     const cubeGeo = new THREE.DodecahedronGeometry(0.058, 0);
@@ -3599,10 +4847,21 @@
     ringInst.frustumCulled = false;
     scene.add(ringInst);
 
-    /* Pointed, 5-ridged curved seed spindle (cumin/jeera, dal, peanuts, almonds, saffron) */
+    /* Pointed, 5-ridged macro-textured curved seed spindle (cumin/jeera, dal, almonds, saffron) */
+    const seedTex = createSpiceSeedTextures();
     seedInst = new THREE.InstancedMesh(
       buildTaperedSeedGeometry(),
-      new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.56, metalness: 0.02 }),
+      new THREE.MeshPhysicalMaterial({
+        color: 0xffffff,
+        map: seedTex.diff,
+        normalMap: seedTex.normal,
+        normalScale: new THREE.Vector2(0.85, 0.85),
+        vertexColors: true,
+        roughness: 0.44,
+        metalness: 0.01,
+        clearcoat: 0.24,
+        clearcoatRoughness: 0.32,
+      }),
       MAX_PARTICLES
     );
     seedInst.castShadow = true;
@@ -3611,19 +4870,20 @@
     seedInst.frustumCulled = false;
     scene.add(seedInst);
 
-    /* Sculpted 3D curved crescent cashew nut */
-    const cashewCurve = new THREE.CatmullRomCurve3([
-      new THREE.Vector3(-0.085, 0,  0.035),
-      new THREE.Vector3(-0.045, 0, -0.038),
-      new THREE.Vector3( 0.015, 0, -0.052),
-      new THREE.Vector3( 0.072, 0, -0.015),
-      new THREE.Vector3( 0.088, 0,  0.045),
-    ]);
-    const cashewGeo = new THREE.TubeGeometry(cashewCurve, 14, 0.036, 8, false);
-    cashewGeo.center();
+    /* Anatomical variable-radius toasted crescent cashew nut with caramelized ghee blush */
+    const cashewTex = createCashewTextures();
     cashewInst = new THREE.InstancedMesh(
-      cashewGeo,
-      new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.44, metalness: 0.02 }),
+      buildCashewGeometry(),
+      new THREE.MeshPhysicalMaterial({
+        color: 0xffffff,
+        map: cashewTex.diff,
+        normalMap: cashewTex.normal,
+        normalScale: new THREE.Vector2(0.60, 0.60),
+        roughness: 0.38,
+        metalness: 0.0,
+        clearcoat: 0.34,
+        clearcoatRoughness: 0.26,
+      }),
       160
     );
     cashewInst.castShadow = true;
@@ -3636,11 +4896,14 @@
       new THREE.SphereGeometry(0.055, 12, 10),
       new THREE.MeshPhysicalMaterial({
         color: 0xffffff,
-        roughness: 0.08,
-        metalness: 0.05,
+        roughness: 0.04,
+        metalness: 0.0,
+        ior: 1.33,
         clearcoat: 1.0,
+        clearcoatRoughness: 0.04,
         transparent: true,
-        opacity: 0.68,
+        opacity: 0.48,
+        depthWrite: false,
       }),
       MAX_PARTICLES
     );
@@ -3648,10 +4911,10 @@
     bubbleInst.frustumCulled = false;
     scene.add(bubbleInst);
 
-    /* ---- 3D Volumetric Steam Sprites ---- */
+    /* ---- 3D Volumetric Photographic Wispy Steam Sprites ---- */
     for (let i = 0; i < 48; i++) {
       const spMat = new THREE.SpriteMaterial({
-        map: steamTex,
+        map: steamTexList[i % steamTexList.length],
         color: 0xfffaf2,
         transparent: true,
         opacity: 0,
@@ -3686,11 +4949,11 @@
            and downsampled anyway, saving ~56-75% fragment & prepass cost vs SSAA res. */
         gtaoPass = new ADDONS.GTAOPass(scene, camera, W, H);
         gtaoPass.output = ADDONS.GTAOPass.OUTPUT.Default;
-        gtaoPass.blendIntensity = 0.85;
+        gtaoPass.blendIntensity = 0.92;
         gtaoPass.updateGtaoMaterial({
-          radius: 0.55,          // world units (~ a 5 cm crevice at this scale)
+          radius: 0.48,          // world units (~ a 4.5 cm crevice at this scale)
           distanceExponent: 1.6,
-          thickness: 0.6,
+          thickness: 0.55,
           scale: 1.0,
           samples: 12,
           distanceFallOff: 1.0,
@@ -3730,11 +4993,11 @@
   const GRADE_SHADER = {
     uniforms: {
       tDiffuse: { value: null },
-      uContrast: { value: 1.04 },
-      uSaturation: { value: 1.03 },
+      uContrast: { value: 1.07 },
+      uSaturation: { value: 1.08 },
       uWarmth: { value: 0.012 },
-      uVignette: { value: 0.17 },
-      uGrain: { value: 0.014 },
+      uVignette: { value: 0.22 },
+      uGrain: { value: 0.012 },
     },
     vertexShader: /* glsl */ `
       varying vec2 vUv;
@@ -3826,6 +5089,7 @@
     frame.panDrawn = false;
     frame.foodCount = 0;
     frame.foodGloss = 0.45;
+    frame.foodHint = null;
     frame.handCount = 0;
     frame.katoriCount = 0;
     frame.kettleCount = 0;
@@ -3837,6 +5101,10 @@
     frame.streamCount = 0;
     frame.sphereCount = 0;
     frame.flatCount = 0;
+    frame.corianderCount = 0;
+    frame.redChilliCount = 0;
+    frame.tomatoCount = 0;
+    frame.peanutCount = 0;
     frame.cubeCount = 0;
     frame.onionDiceCount = 0;
     frame.onionSliceCount = 0;
@@ -3880,6 +5148,10 @@
     for (const s of steamSprites) s.visible = false;
     sphereInst.count = 0;
     flatInst.count = 0;
+    corianderInst.count = 0;
+    redChilliInst.count = 0;
+    tomatoInst.count = 0;
+    peanutInst.count = 0;
     cubeInst.count = 0;
     onionDiceInst.count = 0;
     onionSliceInst.count = 0;
@@ -3910,13 +5182,25 @@
 
   function onWoodTop() {
     activate();
+    /* If the DSLR wood tabletop photo finished decoding after init() (e.g. live studio), swap it in once */
+    if (counterMesh && !counterMesh.userData.hasPhotoWood) {
+      const photoImg = window.E && window.E.IMG && window.E.IMG.table_wood_bg;
+      if (photoImg && photoImg.complete && photoImg.naturalWidth > 0) {
+        const pt = buildPhotoWoodTextures(photoImg);
+        counterMesh.material.map = pt.diff;
+        counterMesh.material.normalMap = pt.normal;
+        counterMesh.material.roughnessMap = pt.rough;
+        counterMesh.material.needsUpdate = true;
+        counterMesh.userData.hasPhotoWood = true;
+      }
+    }
   }
 
   function onTableAccents(o) {
     if (!frame.active) return;
     o = o || {};
     const slide = o.slide || 0;
-    towelMesh.position.set(-4.65 - slide * 2.2, 0.045, 2.75);
+    towelMesh.position.set(-4.52 - slide * 2.2, 0.0, 2.86);
   }
 
   /* ---- Lazy Vessel & Prop Builders (only instantiate meshes used by the episode) ---- */
@@ -3997,15 +5281,208 @@
       tex.magFilter = THREE.LinearFilter;
       tex.anisotropy = Math.min(4, MAX_ANISO);
 
+      const foodUniforms = {
+        uTime: { value: 0 },
+        uFoodRes: { value: FOOD_RES },
+        uWetness: { value: 0.38 },
+        uOilSheen: { value: 0.14 },
+        uSimmer: { value: 0.0 },
+        uSwirl: { value: 0.0 },
+        uGrainRelief: { value: 0.62 },
+        uMeniscus: { value: 0.35 },
+        uBrothSSS: { value: 0.12 },
+        uOilTint: { value: new THREE.Color(0xf4c648) },
+      };
+
       const mat = new THREE.MeshPhysicalMaterial({
         map: tex,
-        color: 0xe6e0d6,
+        color: 0xf0eae0,
         transparent: true,
-        roughness: 0.72,
+        roughness: 0.68,
         metalness: 0.0,
-        clearcoat: 0.04,
-        clearcoatRoughness: 0.55,
+        clearcoat: 0.12,
+        clearcoatRoughness: 0.32,
+        ior: 1.46,
+        specularIntensity: 0.65,
       });
+      mat.userData.foodUniforms = foodUniforms;
+      mat.customProgramCacheKey = () => 'food-surface-p2-v1';
+      mat.onBeforeCompile = (shader) => {
+        Object.assign(shader.uniforms, foodUniforms);
+
+        shader.vertexShader = shader.vertexShader
+          .replace(
+            '#include <common>',
+            `#include <common>
+            varying vec3 vFoodT;
+            varying vec3 vFoodB;`
+          )
+          .replace(
+            '#include <beginnormal_vertex>',
+            `#include <beginnormal_vertex>
+            vFoodT = normalize( normalMatrix * vec3( 1.0, 0.0, 0.0 ) );
+            vFoodB = normalize( normalMatrix * vec3( 0.0, 0.0, -1.0 ) );`
+          );
+
+        shader.fragmentShader = shader.fragmentShader
+          .replace(
+            '#include <common>',
+            `#include <common>
+            uniform float uTime;
+            uniform float uFoodRes;
+            uniform float uWetness;
+            uniform float uOilSheen;
+            uniform float uSimmer;
+            uniform float uSwirl;
+            uniform float uGrainRelief;
+            uniform float uMeniscus;
+            uniform float uBrothSSS;
+            uniform vec3 uOilTint;
+            varying vec3 vFoodT;
+            varying vec3 vFoodB;
+
+            float foodHash( vec2 p ) {
+              return fract( sin( dot( p, vec2( 127.1, 311.7 ) ) ) * 43758.5453123 );
+            }
+            float foodNoise( vec2 p ) {
+              vec2 i = floor( p );
+              vec2 f = fract( p );
+              vec2 u = f * f * ( 3.0 - 2.0 * f );
+              return mix(
+                mix( foodHash( i + vec2( 0.0, 0.0 ) ), foodHash( i + vec2( 1.0, 0.0 ) ), u.x ),
+                mix( foodHash( i + vec2( 0.0, 1.0 ) ), foodHash( i + vec2( 1.0, 1.0 ) ), u.x ),
+                u.y
+              );
+            }
+            float foodFbm( vec2 p ) {
+              float v = 0.0;
+              float a = 0.5;
+              mat2 rot = mat2( 0.80, -0.60, 0.60, 0.80 );
+              for ( int i = 0; i < 3; i++ ) {
+                v += a * foodNoise( p );
+                p = rot * p * 2.04 + vec2( 13.7, -9.3 );
+                a *= 0.5;
+              }
+              return v;
+            }
+            float foodOilField( vec2 p, float t ) {
+              vec2 q = vec2(
+                foodFbm( p * 2.8 + vec2( t * 0.08, -t * 0.05 ) ),
+                foodFbm( p * 2.8 + vec2( 4.2, -2.7 ) + vec2( -t * 0.06, t * 0.07 ) )
+              );
+              return foodFbm( p * 3.6 + q * 1.45 );
+            }`
+          )
+          .replace(
+            '#include <map_fragment>',
+            `#include <map_fragment>
+            float foodAlpha = diffuseColor.a;
+            if ( foodAlpha < 0.02 ) discard;
+            float foodEdgeFade = smoothstep( 0.10, 0.72, foodAlpha );
+            vec2 centeredUv = ( vMapUv - 0.5 ) * 2.0;
+            float foodR = length( centeredUv );
+
+            /* 4-tap live Sobel micro-relief from food canvas + wider alpha edge probe */
+            float pxStep = 1.65 / max( 256.0, uFoodRes );
+            vec4 tL = texture2D( map, vMapUv + vec2( -pxStep, 0.0 ) );
+            vec4 tR = texture2D( map, vMapUv + vec2(  pxStep, 0.0 ) );
+            vec4 tU = texture2D( map, vMapUv + vec2( 0.0,  pxStep ) );
+            vec4 tD = texture2D( map, vMapUv + vec2( 0.0, -pxStep ) );
+            vec3 lumaW = vec3( 0.299, 0.587, 0.114 );
+            float lumC = dot( diffuseColor.rgb, lumaW );
+            float lumL = dot( tL.rgb, lumaW );
+            float lumR = dot( tR.rgb, lumaW );
+            float lumU = dot( tU.rgb, lumaW );
+            float lumD = dot( tD.rgb, lumaW );
+            vec2 sobelGrad = vec2( lumR - lumL, lumU - lumD ) * foodEdgeFade;
+            float lumAvg = 0.25 * ( lumL + lumR + lumU + lumD );
+            float cavity = clamp( ( lumAvg - lumC ) * 2.2, -0.25, 0.35 ) * foodEdgeFade;
+
+            float wideStep = 14.0 / max( 256.0, uFoodRes );
+            float minAlphaWide = min(
+              min( texture2D( map, vMapUv + vec2( -wideStep, 0.0 ) ).a, texture2D( map, vMapUv + vec2( wideStep, 0.0 ) ).a ),
+              min( texture2D( map, vMapUv + vec2( 0.0, wideStep ) ).a, texture2D( map, vMapUv + vec2( 0.0, -wideStep ) ).a )
+            );
+            float alphaRim = clamp( 1.0 - minAlphaWide, 0.0, 1.0 );
+            float meniscusRim = max( smoothstep( 0.76, 0.985, foodR ), smoothstep( 0.08, 0.80, alphaRim ) ) * foodEdgeFade;
+
+            /* Domain-warped organic swirling oil/ghee sheen & rim droplet beads */
+            float swAng = uSwirl * ( 1.15 - foodR * 0.35 );
+            float cSw = cos( swAng ), sSw = sin( swAng );
+            vec2 swirlP = mat2( cSw, -sSw, sSw, cSw ) * centeredUv;
+            float oilF = foodOilField( swirlP, uTime );
+            float oilFx = foodOilField( swirlP + vec2( 0.035, 0.0 ), uTime );
+            float oilFy = foodOilField( swirlP + vec2( 0.0, 0.035 ), uTime );
+            float oilSlick = smoothstep( 0.46, 0.68, oilF );
+            float rimRing = smoothstep( 0.68, 0.86, foodR ) * ( 1.0 - smoothstep( 0.92, 1.0, foodR ) );
+            float oilRimBeads = rimRing * smoothstep( 0.42, 0.66, foodNoise( swirlP * 9.5 + vec2( uTime * 0.15, -uTime * 0.12 ) ) );
+            float oilMask = clamp( ( oilSlick * 0.82 + oilRimBeads * 0.65 ) * uOilSheen * foodEdgeFade, 0.0, 1.0 );
+            vec2 oilGrad = vec2( oilFx - oilF, oilFy - oilF ) * 12.0;
+
+            /* Simmering capillary convection ripples */
+            vec2 simP1 = centeredUv * 6.5 + vec2( uTime * 0.55, -uTime * 0.42 );
+            vec2 simP2 = centeredUv * 11.0 + vec2( -uTime * 0.78, uTime * 0.64 );
+            float sim0 = foodNoise( simP1 ) + 0.5 * foodNoise( simP2 );
+            float simX = foodNoise( simP1 + vec2( 0.12, 0.0 ) ) + 0.5 * foodNoise( simP2 + vec2( 0.12, 0.0 ) );
+            float simY = foodNoise( simP1 + vec2( 0.0, 0.12 ) ) + 0.5 * foodNoise( simP2 + vec2( 0.0, 0.12 ) );
+            vec2 simmerGrad = vec2( simX - sim0, simY - sim0 ) * ( 4.5 * uSimmer * foodEdgeFade );
+
+            /* Inter-grain micro-cavity AO + specular ridge pop */
+            diffuseColor.rgb *= ( 1.0 - max( 0.0, cavity ) * uGrainRelief * 0.42 );
+            diffuseColor.rgb *= ( 1.0 + max( 0.0, -cavity ) * uGrainRelief * 0.14 );
+            /* Optical meniscus edge deepening & golden oil-sheen glaze */
+            diffuseColor.rgb *= ( 1.0 - meniscusRim * uMeniscus * 0.22 );
+            diffuseColor.rgb = mix( diffuseColor.rgb, diffuseColor.rgb * ( 0.86 + uOilTint * 0.36 ) + uOilTint * 0.07, oilMask * 0.48 );`
+          )
+          .replace(
+            '#include <roughnessmap_fragment>',
+            `#include <roughnessmap_fragment>
+            float baseFoodRough = mix( 0.78, 0.22, clamp( uWetness, 0.0, 1.0 ) );
+            roughnessFactor = clamp( mix( baseFoodRough, 0.08, oilMask * 0.85 ) - meniscusRim * uMeniscus * 0.10, 0.06, 0.88 );`
+          )
+          .replace(
+            '#include <normal_fragment_maps>',
+            `#include <normal_fragment_maps>
+            vec3 fT = normalize( vFoodT );
+            vec3 fB = normalize( vFoodB );
+            vec2 radDir = normalize( centeredUv + vec2( 1e-4, 0.0 ) );
+            vec2 nPerturb = -sobelGrad * ( uGrainRelief * 1.85 )
+              + simmerGrad * ( uSimmer * 0.16 )
+              + oilGrad * ( oilMask * 0.22 )
+              - radDir * ( meniscusRim * uMeniscus * 0.26 );
+            normal = normalize( normal + fT * nPerturb.x + fB * nPerturb.y );`
+          )
+          .replace(
+            '#include <clearcoat_normal_fragment_maps>',
+            `#include <clearcoat_normal_fragment_maps>
+            #ifdef USE_CLEARCOAT
+              vec2 ccPerturb = -sobelGrad * ( uGrainRelief * 0.55 )
+                + simmerGrad * ( uSimmer * 0.22 )
+                + oilGrad * ( oilMask * 0.28 )
+                - radDir * ( meniscusRim * uMeniscus * 0.34 );
+              clearcoatNormal = normalize( clearcoatNormal + fT * ccPerturb.x + fB * ccPerturb.y );
+            #endif`
+          )
+          .replace(
+            '#include <lights_physical_fragment>',
+            `#include <lights_physical_fragment>
+            #ifdef USE_CLEARCOAT
+              material.clearcoat = clamp( ( uWetness * 0.44 + oilMask * 0.58 + meniscusRim * uMeniscus * 0.28 ) * foodEdgeFade, 0.0, 0.86 );
+              material.clearcoatRoughness = clamp( mix( 0.44, 0.13, uWetness ) - oilMask * 0.06, 0.08, 0.52 );
+            #endif`
+          )
+          .replace(
+            '#include <lights_fragment_end>',
+            `#include <lights_fragment_end>
+            if ( uBrothSSS > 0.005 ) {
+              float centerDepth = exp( -foodR * foodR * 1.45 ) * foodEdgeFade;
+              float sssCloud = 0.78 + 0.22 * foodNoise( centeredUv * 4.5 + vec2( uTime * 0.12, -uTime * 0.09 ) );
+              vec3 warmScatter = diffuseColor.rgb * vec3( 1.28, 0.78, 0.42 ) * centerDepth * sssCloud * uBrothSSS * 0.28;
+              reflectedLight.indirectDiffuse += warmScatter;
+            }`
+          );
+      };
+
       const mesh = new THREE.Mesh(foodGeoShared, mat);
       mesh.receiveShadow = true;
       mesh.visible = false;
@@ -4013,6 +5490,21 @@
       foodPool.push({ canvas, ctx, tex, mat, mesh, lastKey: null });
     }
     return foodPool[idx];
+  }
+
+  /** Accumulate automatic food-surface hints from kitchen.js primitives during capturePanClip(). */
+  function hintFoodSurface(h) {
+    if (!frame.active || !h) return;
+    if (!frame.foodHint) frame.foodHint = {};
+    const fh = frame.foodHint;
+    if (h.wetness != null) fh.wetness = Math.max(fh.wetness || 0, h.wetness);
+    if (h.oilSheen != null) fh.oilSheen = Math.max(fh.oilSheen || 0, h.oilSheen);
+    if (h.simmer != null) fh.simmer = Math.max(fh.simmer || 0, h.simmer);
+    if (h.swirl != null) fh.swirl = h.swirl;
+    if (h.grainRelief != null) fh.grainRelief = Math.max(fh.grainRelief || 0, h.grainRelief);
+    if (h.meniscus != null) fh.meniscus = Math.max(fh.meniscus || 0, h.meniscus);
+    if (h.brothSSS != null) fh.brothSSS = Math.max(fh.brothSSS || 0, h.brothSSS);
+    if (h.oilTint) fh.oilTint = h.oilTint;
   }
 
   function onBurnerTop(x, y, r, o) {
@@ -4244,6 +5736,7 @@
     }
 
     const key = o.cacheKey != null ? `${v.type}:${o.cacheKey}` : null;
+    frame.foodHint = {};
     if (!key || slot.lastKey !== key) {
       const prevCtx = E.ctx;
       const c = slot.ctx;
@@ -4276,7 +5769,43 @@
     slot.mesh.position.set(v.x, v.floorY, v.z);
     const fr = ir * S * v.scale * 0.99;
     slot.mesh.scale.set(fr, fr, fr);
-    slot.mat.clearcoat = clamp(frame.foodGloss * 0.22, 0.06, 0.20);
+
+    /* Sync Phase 2 WebGL2 food/liquid/grain shader uniforms (explicit o.surface > auto hints > defaults) */
+    const fu = slot.mat.userData.foodUniforms;
+    if (fu) {
+      const fh = frame.foodHint || {};
+      const sf = o.surface || {};
+      fu.uTime.value = frame.t;
+      fu.uFoodRes.value = FOOD_RES;
+      fu.uWetness.value = clamp(
+        sf.wetness != null ? sf.wetness : (fh.wetness != null ? fh.wetness : Math.max(0.38, frame.foodGloss * 0.65)),
+        0, 1
+      );
+      fu.uOilSheen.value = clamp(
+        sf.oilSheen != null ? sf.oilSheen : (fh.oilSheen != null ? fh.oilSheen : 0.14),
+        0, 1
+      );
+      fu.uSimmer.value = clamp(
+        sf.simmer != null ? sf.simmer : (fh.simmer != null ? fh.simmer : 0.0),
+        0, 1
+      );
+      fu.uSwirl.value = sf.swirl != null ? sf.swirl : (fh.swirl != null ? fh.swirl : 0.0);
+      fu.uGrainRelief.value = clamp(
+        sf.grainRelief != null ? sf.grainRelief : (fh.grainRelief != null ? fh.grainRelief : 0.62),
+        0, 1
+      );
+      fu.uMeniscus.value = clamp(
+        sf.meniscus != null ? sf.meniscus : (fh.meniscus != null ? fh.meniscus : 0.35),
+        0, 1
+      );
+      fu.uBrothSSS.value = clamp(
+        sf.brothSSS != null ? sf.brothSSS : (fh.brothSSS != null ? fh.brothSSS : 0.12),
+        0, 1
+      );
+      const tintVal = sf.oilTint || fh.oilTint || '#f4c648';
+      fu.uOilTint.value.set(tintVal);
+    }
+    frame.foodHint = null;
     frame.panDrawn = true;
     return true;
   }
@@ -5083,6 +6612,54 @@
     frame.flatCount++;
   }
 
+  function pushCoriander(x, y, z, rx, ry, rz, sx, sy, sz, colHex) {
+    if (frame.corianderCount >= MAX_PARTICLES) return;
+    dummy.position.set(x, y, z);
+    dummy.rotation.set(rx, ry, rz);
+    dummy.scale.set(sx, sy, sz);
+    dummy.updateMatrix();
+    corianderInst.setMatrixAt(frame.corianderCount, dummy.matrix);
+    tmpColor.setHex(colHex);
+    corianderInst.setColorAt(frame.corianderCount, tmpColor);
+    frame.corianderCount++;
+  }
+
+  function pushRedChilli(x, y, z, rx, ry, rz, sx, sy, sz, colHex) {
+    if (frame.redChilliCount >= 120) return;
+    dummy.position.set(x, y, z);
+    dummy.rotation.set(rx, ry, rz);
+    dummy.scale.set(sx, sy, sz);
+    dummy.updateMatrix();
+    redChilliInst.setMatrixAt(frame.redChilliCount, dummy.matrix);
+    tmpColor.setHex(colHex);
+    redChilliInst.setColorAt(frame.redChilliCount, tmpColor);
+    frame.redChilliCount++;
+  }
+
+  function pushTomato(x, y, z, rx, ry, rz, sx, sy, sz, colHex) {
+    if (frame.tomatoCount >= 160) return;
+    dummy.position.set(x, y, z);
+    dummy.rotation.set(rx, ry, rz);
+    dummy.scale.set(sx, sy, sz);
+    dummy.updateMatrix();
+    tomatoInst.setMatrixAt(frame.tomatoCount, dummy.matrix);
+    tmpColor.setHex(colHex);
+    tomatoInst.setColorAt(frame.tomatoCount, tmpColor);
+    frame.tomatoCount++;
+  }
+
+  function pushPeanut(x, y, z, rx, ry, rz, sx, sy, sz, colHex) {
+    if (frame.peanutCount >= 180) return;
+    dummy.position.set(x, y, z);
+    dummy.rotation.set(rx, ry, rz);
+    dummy.scale.set(sx, sy, sz);
+    dummy.updateMatrix();
+    peanutInst.setMatrixAt(frame.peanutCount, dummy.matrix);
+    tmpColor.setHex(colHex);
+    peanutInst.setColorAt(frame.peanutCount, tmpColor);
+    frame.peanutCount++;
+  }
+
   function pushSphere(x, y, z, sx, sy, sz, colHex) {
     if (frame.sphereCount >= MAX_PARTICLES) return;
     dummy.position.set(x, y, z);
@@ -5131,13 +6708,28 @@
         break;
       }
       case 'peanut': {
-        const col = idx % 2 === 0 ? 0xc6884e : 0xa86b38;
-        pushSeed(x, y, z, rx, ry, rz, sc * 1.32, sc * 1.48, sc * 1.28, col);
+        const col = idx % 2 === 0 ? 0xf6ece0 : 0xdec4a6;
+        pushPeanut(x, y, z, rx, ry, rz, sc * 1.15, sc * 1.12, sc * 1.15, col);
         break;
       }
       case 'cashew': {
-        const col = idx % 2 === 0 ? 0xf0d6a4 : 0xd9a864;
+        const col = idx % 2 === 0 ? 0xfff6e8 : 0xebd0a4;
         pushCashew(x, y, z, rx, ry, rz, sc * 1.25, col);
+        break;
+      }
+      case 'redChilli': {
+        const col = idx % 2 === 0 ? 0xffffff : 0xe8d0cc;
+        pushRedChilli(x, y, z, rx, ry, rz, sc * 1.05, sc * 1.0, sc * 1.0, col);
+        break;
+      }
+      case 'tomato': {
+        const col = idx % 2 === 0 ? 0xffffff : 0xf2dcd6;
+        pushTomato(x, y, z, rx, ry, rz, sc * 1.05, sc * 0.95, sc * 1.05, col);
+        break;
+      }
+      case 'peppercorn': {
+        const col = idx % 2 === 0 ? 0x26201b : 0x1b1612;
+        pushSphere(x, y, z, sc * 0.72, sc * 0.68, sc * 0.72, col);
         break;
       }
       case 'saffron': {
@@ -5154,13 +6746,13 @@
       }
       case 'leaf':
       case 'curryLeaf': {
-        const col = idx % 2 === 0 ? 0x265e1d : 0x337326;
-        pushLeaf(x, y, z, rx, ry, rz, sc * 1.75, sc * 1.15, sc * 1.22, col);
+        const col = idx % 2 === 0 ? 0x1e4d18 : 0x296020;
+        pushLeaf(x, y, z, rx, ry, rz, sc * 1.78, sc * 1.18, sc * 1.24, col);
         break;
       }
       case 'coriander': {
-        const col = idx % 2 === 0 ? 0x3f8527 : 0x539c34;
-        pushLeaf(x, y, z, rx, ry, rz, sc * 1.12, sc * 1.05, sc * 1.18, col);
+        const col = idx % 2 === 0 ? 0x3b8022 : 0x4f9830;
+        pushCoriander(x, y, z, rx, ry, rz, sc * 1.18, sc * 1.08, sc * 1.18, col);
         break;
       }
       case 'tulsi': {
@@ -5323,27 +6915,126 @@
     }
   }
 
-  function emitCuminSeeds(x, y, r, appear) {
-    if (!frame.active || !frame.activeVessel || appear <= 0.01) return;
-    const N = 34;
+  function emitCuminSeeds(x, y, r, appearOrOpts) {
+    if (!frame.active || !frame.activeVessel) return;
+    const o = typeof appearOrOpts === 'object' && appearOrOpts !== null
+      ? appearOrOpts
+      : { appear: appearOrOpts };
+    const appear = o.appear == null ? 1 : o.appear;
+    if (appear <= 0.01) return;
+    const N = Math.min(o.n || 34, 48);
+    const seed = o.seed || 910;
+    const spread = o.spread == null ? 0.72 : o.spread;
+    const swirl = o.swirl || 0;
     for (let i = 0; i < N; i++) {
       const ord = i / N;
       const sc = E.backOut(clamp((appear - ord * 0.72) / 0.28, 0, 1));
       if (sc <= 0.05) continue;
-      const a = hash(910 + i * 2.1) * TAU;
-      const d = Math.sqrt(hash(950 + i * 1.7)) * r * 0.72;
+      const dr = Math.sqrt(hash(seed + 40 + i * 1.7));
+      const a = hash(seed + i * 2.1) * TAU + swirl * (1.06 - dr * 0.28);
+      const d = dr * r * spread;
       const pos = vesselCoord(x, y, r, x + Math.cos(a) * d, y + Math.sin(a) * d);
       if (!pos) continue;
       emitIngredientPiece(
         'cumin',
         pos.wx,
-        pos.wy + 0.003,
+        pos.wy + 0.005,
         pos.wz,
-        0.10 * (hash(970 + i) - 0.5),
-        hash(990 + i) * TAU,
-        0.10 * (hash(980 + i) - 0.5),
-        (0.88 + hash(960 + i) * 0.30) * sc,
+        0.10 * (hash(seed + 60 + i) - 0.5),
+        hash(seed + 80 + i) * TAU + swirl * 0.65,
+        0.10 * (hash(seed + 70 + i) - 0.5),
+        (0.92 + hash(seed + 50 + i) * 0.32) * sc,
         i
+      );
+    }
+  }
+
+  function emitRedChillies(x, y, r, o) {
+    if (!frame.active || !frame.activeVessel) return;
+    o = o || {};
+    const appear = o.appear == null ? 1 : o.appear;
+    if (appear <= 0.01) return;
+    const n = Math.min(o.n || 6, 12);
+    const seed = o.seed || 5310;
+    const spread = o.spread == null ? 0.68 : o.spread;
+    const swirl = o.swirl || 0;
+    for (let i = 0; i < n; i++) {
+      const ord = i / n;
+      const sc = E.backOut(clamp((appear - ord * 0.55) / 0.45, 0, 1));
+      if (sc <= 0.05) continue;
+      const dr = 0.22 + hash(seed + i * 2.1) * 0.52;
+      const a = hash(seed + 40 + i * 1.9) * TAU + swirl * (1.08 - dr * 0.32);
+      const d = dr * r * spread;
+      const pos = vesselCoord(x, y, r, x + Math.cos(a) * d, y + Math.sin(a) * d);
+      if (!pos) continue;
+      const lenSc = (1.02 + hash(seed + 110 + i) * 0.34) * sc;
+      const radSc = (0.94 + hash(seed + 140 + i) * 0.22) * sc;
+      pushRedChilli(
+        pos.wx, pos.wy + 0.032, pos.wz,
+        (hash(seed + 170 + i) - 0.5) * 0.24,
+        hash(seed + 80 + i * 3.3) * TAU + swirl * 0.7,
+        (hash(seed + 200 + i) - 0.5) * 0.28,
+        lenSc, radSc, radSc,
+        i % 2 === 0 ? 0xffffff : 0xead4d0
+      );
+    }
+  }
+
+  function emitTomatoChunks(x, y, r, o) {
+    if (!frame.active || !frame.activeVessel) return;
+    o = o || {};
+    const appear = o.appear == null ? 1 : o.appear;
+    if (appear <= 0.01) return;
+    const n = Math.min(o.n || 20, 28);
+    const seed = o.seed || 3100;
+    const spread = o.spread == null ? 0.74 : o.spread;
+    const swirl = o.swirl || 0;
+    const mashSoft = clamp(o.mashSoft || 0, 0, 1);
+    for (let i = 0; i < n; i++) {
+      const ord = i / n;
+      const sc = E.backOut(clamp((appear - ord * 0.55) / 0.45, 0, 1));
+      if (sc <= 0.05) continue;
+      const dr = Math.sqrt(hash(seed + i * 2.9));
+      const a = hash(seed + 100 + i * 1.7) * TAU + swirl * (1.10 - dr * 0.30);
+      const d = dr * r * spread;
+      const pos = vesselCoord(x, y, r, x + Math.cos(a) * d, y + Math.sin(a) * d);
+      if (!pos) continue;
+      const sz = (0.98 + hash(seed + 300 + i) * 0.48) * sc;
+      const flatY = (1.0 - mashSoft * 0.38) * sz;
+      pushTomato(
+        pos.wx, pos.wy + 0.010 * (1 - mashSoft * 0.5), pos.wz,
+        (hash(seed + 350 + i) - 0.5) * 0.35 + (i % 5 === 0 ? Math.PI : 0),
+        hash(seed + 200 + i * 3.1) * TAU + swirl * 0.60,
+        (hash(seed + 400 + i) - 0.5) * 0.35,
+        sz * (0.92 + (i % 3) * 0.12), flatY, sz * (0.88 + ((i + 1) % 3) * 0.12),
+        i % 3 === 0 ? 0xffffff : i % 3 === 1 ? 0xf5ded8 : 0xe8cbc4
+      );
+    }
+  }
+
+  function emitPeppercorns(x, y, r, o) {
+    if (!frame.active || !frame.activeVessel) return;
+    o = o || {};
+    const appear = o.appear == null ? 1 : o.appear;
+    if (appear <= 0.01) return;
+    const n = Math.min(o.n || 24, 34);
+    const seed = o.seed || 5100;
+    const spread = o.spread == null ? 0.74 : o.spread;
+    const swirl = o.swirl || 0;
+    for (let i = 0; i < n; i++) {
+      const ord = i / n;
+      const sc = E.backOut(clamp((appear - ord * 0.58) / 0.42, 0, 1));
+      if (sc <= 0.05) continue;
+      const dr = Math.sqrt(hash(seed + i * 2.7));
+      const a = hash(seed + 100 + i * 1.9) * TAU + swirl * (1.08 - dr * 0.30);
+      const d = dr * r * spread;
+      const pos = vesselCoord(x, y, r, x + Math.cos(a) * d, y + Math.sin(a) * d);
+      if (!pos) continue;
+      const sz = (0.72 + hash(seed + 200 + i) * 0.32) * sc;
+      pushSphere(
+        pos.wx, pos.wy + 0.018, pos.wz,
+        sz, sz * 0.92, sz,
+        i % 3 === 0 ? 0x2d251e : 0x1e1813
       );
     }
   }
@@ -5567,7 +7258,7 @@
     const spread = o.spread || 0.72;
     const swirl = o.swirl || 0;
     const toast = o.toast || 0;
-    tmpColor.setHex(0xd49a62).lerp(new THREE.Color(0x9a5824), toast);
+    tmpColor.setHex(0xfff4e6).lerp(new THREE.Color(0xc88856), toast * 0.72);
     const colHex = tmpColor.getHex();
 
     for (let i = 0; i < n; i++) {
@@ -5578,12 +7269,13 @@
       const d = Math.sqrt(hash(seed + i * 5.7)) * r * spread;
       const pos = vesselCoord(x, y, r, x + Math.cos(a) * d, y + Math.sin(a) * d);
       if (!pos) continue;
-      pushSeed(
-        pos.wx, pos.wy + 0.020, pos.wz,
-        (hash(seed + i * 4) - 0.5) * 0.3,
+      const sz = (1.05 + hash(seed + i * 9) * 0.28) * sc;
+      pushPeanut(
+        pos.wx, pos.wy + 0.022, pos.wz,
+        (hash(seed + i * 4) - 0.5) * 0.35 + (i % 3 === 0 ? Math.PI : 0),
         hash(seed + i * 8) * TAU + swirl,
-        (hash(seed + i * 6) - 0.5) * 0.3,
-        1.45 * sc, 1.32 * sc, 1.15 * sc,
+        (hash(seed + i * 6) - 0.5) * 0.35,
+        sz * 1.15, sz * 1.05, sz * 1.10,
         colHex
       );
     }
@@ -5683,7 +7375,7 @@
     }
   }
 
-  /** Volumetric 3D rising steam sprites drifting up toward the studio camera. */
+  /** Volumetric 3D wispy curl-noise rising steam plumes drifting atmospherically above the vessel. */
   function onSteamTop(x, y, r, t, o) {
     if (!frame.active) return;
     o = o || {};
@@ -5694,26 +7386,29 @@
     const speed = o.speed || 0.35;
     const seed = o.seed || 1200;
     const radW = r * S * p.sx;
-    const baseY = frame.activeVessel ? frame.activeVessel.floorY + 0.25 : 0.65;
+    const baseY = frame.activeVessel ? frame.activeVessel.floorY + 0.28 : 0.65;
 
     for (let i = 0; i < n; i++) {
       if (frame.steamCount >= steamSprites.length) break;
       const sp = steamSprites[frame.steamCount++];
       const life = ((t * speed + hash(seed + i * 3.1)) % 1);
       const ang = hash(seed + i * 6.7) * TAU;
-      const dist = Math.sqrt(hash(seed + i * 2.1)) * radW * 0.72;
-      const driftX = Math.sin(t * 0.9 + i * 2.3) * 0.42 * life;
-      const driftZ = -0.35 * life + Math.cos(t * 0.7 + i * 1.7) * 0.28 * life;
+      /* Wider atmospheric ring offset so wispy tendrils frame the dish rather than fogging dead-center */
+      const dist = (0.18 + Math.sqrt(hash(seed + i * 2.1)) * 0.68) * radW;
+      const driftX = Math.sin(t * 0.85 + i * 2.3) * 0.48 * life;
+      const driftZ = -0.42 * life + Math.cos(t * 0.68 + i * 1.7) * 0.30 * life;
 
       sp.visible = true;
       sp.position.set(
         p.x + Math.cos(ang) * dist + driftX,
-        baseY + life * 3.85,
+        baseY + life * 4.10,
         p.z + Math.sin(ang) * dist + driftZ
       );
-      const sz = (1.15 + life * 2.45) * (0.75 + hash(seed + i * 8.3) * 0.5);
-      sp.scale.set(sz, sz, 1);
-      sp.material.opacity = Math.sin(life * Math.PI) * alpha * 0.78;
+      const sz = (1.18 + life * 2.40) * (0.78 + hash(seed + i * 8.3) * 0.48);
+      sp.scale.set(sz * 0.88, sz * 1.38, 1);
+      const spinDir = i % 2 === 0 ? 1 : -1;
+      sp.material.rotation = (hash(seed + i * 5.9) - 0.5) * 0.65 + life * 0.42 * spinDir;
+      sp.material.opacity = Math.pow(Math.sin(life * Math.PI), 1.35) * alpha * 0.64;
     }
   }
 
@@ -5795,7 +7490,7 @@
     }
 
     /* 2. Resolve deferred 3D spice/ingredient rain snapped to exact 3D katori lip! */
-    const solidKinds = new Set(['dicedOnion', 'mishri', 'cashew', 'peanut', 'mustard', 'dal', 'onion', 'poha', 'chilli', 'chilliRing', 'cumin']);
+    const solidKinds = new Set(['dicedOnion', 'mishri', 'cashew', 'peanut', 'mustard', 'dal', 'onion', 'poha', 'chilli', 'chilliRing', 'cumin', 'tomato', 'redChilli', 'peppercorn']);
     let bowlSolidKind = null;
     for (const req of frame.pendingRains) {
       const o = req.o;
@@ -5873,6 +7568,10 @@
     };
     commit(sphereInst, frame.sphereCount);
     commit(flatInst, frame.flatCount);
+    commit(corianderInst, frame.corianderCount);
+    commit(redChilliInst, frame.redChilliCount);
+    commit(tomatoInst, frame.tomatoCount);
+    commit(peanutInst, frame.peanutCount);
     commit(cubeInst, frame.cubeCount);
     commit(onionDiceInst, frame.onionDiceCount);
     commit(onionSliceInst, frame.onionSliceCount);
@@ -5975,7 +7674,7 @@
     handPool = []; katoriPool = []; kettlePool = []; spoonPool = [];
     spatulaPool = []; whiskPool = []; lemonHandPool = []; streamPool = [];
     ripplePool = []; lemonWedgePool = []; steamSprites = [];
-    sphereInst = flatInst = cubeInst = onionDiceInst = onionSliceInst = null;
+    sphereInst = flatInst = corianderInst = redChilliInst = tomatoInst = peanutInst = cubeInst = onionDiceInst = onionSliceInst = null;
     ringInst = seedInst = cashewInst = bubbleInst = null;
     initialized = false;
     frame.active = false;
@@ -5998,6 +7697,7 @@
     onPlateTop,
     onPlatedDish,
     capturePanClip,
+    hintFoodSurface,
     onHandBowl,
     onHandKettle,
     onHandSpoon,
@@ -6017,6 +7717,9 @@
     emitDicedOnions,
     emitChilliRings,
     emitCuminSeeds,
+    emitRedChillies,
+    emitTomatoChunks,
+    emitPeppercorns,
     emitMishri,
     emitSaffron,
     emitDryFruits,
